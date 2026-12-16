@@ -1,0 +1,81 @@
+# ============================================
+# packages.txt — базовый состав (все профили)
+# Формат: один пакет на строку, # — комментарий.
+# Профильные пакеты: packages.vm.txt, packages.hardware.txt
+# ============================================
+
+# --- Система и базовые утилиты ---
+sudo
+ca-certificates
+git
+curl
+wget
+rsync
+unzip
+p7zip-full
+jq
+ripgrep
+fzf
+tmux
+vim
+mc
+file
+psmisc
+man-db
+pandoc
+
+# --- Комфорт терминала ---
+zsh
+zsh-autosuggestions
+zsh-syntax-highlighting
+bat
+fd-find
+btop
+ncdu
+command-not-found
+
+# --- Сеть: база ---
+netcat-openbsd
+socat
+dnsutils
+whois
+traceroute
+openvpn
+wireguard-tools
+proxychains-ng
+
+# --- Разведка и сетевые сервисы ---
+nmap
+arp-scan
+tcpdump
+tshark
+ike-scan
+snmp
+onesixtyone
+sslscan
+
+# --- Windows / AD: системные части ---
+smbclient
+ldap-utils
+krb5-user
+ruby
+
+# --- Веб ---
+ffuf
+whatweb
+nikto
+
+# --- Пароли ---
+john
+hydra
+
+# --- Python-инфраструктура ---
+python3
+python3-pip
+python3-venv
+pipx
+
+# --- Локальные секреты ---
+pass
+pass-otp
+gnupg

@@ -1,0 +1,17 @@
+# ============================================
+# pipx-tools.txt — Python-инструменты.
+# Каждый ставится в свой изолированный venv:
+#   PIPX_HOME=/opt/pipx, бинарники в /usr/local/bin
+# Формат: имя PyPI-пакета, # — комментарий.
+# Обновление всех: см. TOOLS.md
+# ============================================
+
+netexec          # nxc, nxcdb — SMB/WinRM/LDAP, проверки доступов, выполнение команд
+impacket         # secretsdump.py, GetUserSPNs.py, psexec.py, wmiexec.py и др.
+certipy-ad       # certipy — аудит AD CS
+ldapdomaindump   # выгрузка LDAP в читаемые файлы
+enum4linux-ng    # быстрое перечисление SMB/RPC
+mitm6            # DHCPv6-атаки в AD-сетях
+bloodhound-ce    # bloodhound-ce-python — коллектор для BloodHound CE
+sshuttle         # VPN через обычный SSH-доступ (pivot)
+mitmproxy        # консольный HTTP(S)-прокси, замена Burp/ZAP без GUI

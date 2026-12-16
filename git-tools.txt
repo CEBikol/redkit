@@ -1,0 +1,19 @@
+# ============================================
+# git-tools.txt — проекты, устанавливаемые из git.
+# Формат (поля через |):
+#   имя | URL репозитория | тип | точка входа
+#
+# Типы:
+#   venv   — клон + .venv + pip install -r requirements.txt,
+#            wrapper в /usr/local/bin запускает точку входа через venv
+#   script — клон, wrapper запускает точку входа системным python3
+#   bash   — клон, симлинк на точку входа в /usr/local/bin
+#   plain  — просто клон (словари, данные), ничего не запускается
+#
+# Всё клонируется в /opt/pentest-tools/<имя>
+# ============================================
+
+responder|https://github.com/lgandx/Responder.git|venv|Responder.py
+sqlmap|https://github.com/sqlmapproject/sqlmap.git|script|sqlmap.py
+testssl|https://github.com/drwetter/testssl.sh.git|bash|testssl.sh
+seclists|https://github.com/danielmiessler/SecLists.git|plain|

@@ -1,0 +1,9 @@
+# packages.hardware.txt — добавляется только в профиле "голое железо"
+# Firmware для сетевых карт, Wi-Fi и прочего типового железа
+firmware-linux
+firmware-misc-nonfree
+firmware-iwlwifi
+firmware-realtek
+firmware-atheros
+# nmtui — консольная настройка сети и Wi-Fi
+network-manager
