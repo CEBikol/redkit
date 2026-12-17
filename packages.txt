@@ -59,6 +59,7 @@ smbclient
 ldap-utils
 krb5-user
 ruby
+ruby-dev
 
 # --- Веб ---
 ffuf
