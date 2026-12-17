@@ -1,17 +1,14 @@
 #!/bin/bash
 # setup.sh — deploy the redkit console pentest kit on Debian.
 # Usage:
-#   ./setup.sh                    # auto-detect environment, ask for confirmation
-#   ./setup.sh --yes              # auto-detect, no questions
+#   ./setup.sh                    # install missing, ask for confirmation
+#   ./setup.sh --yes              # install missing, no questions
+#   ./setup.sh --yes --upgrade    # upgrade unpinned components
 #   ./setup.sh --profile=vm       # force: container | vm | wsl | hardware
-# Idempotent: re-running installs what is missing, updates git clones.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-TOOLS_DIR=/opt/pentest-tools
-WORDLISTS_DIR=/opt/pentest-tools/wordlists
-export PIPX_HOME=/opt/pipx
-export PIPX_BIN_DIR=/usr/local/bin
+source "$DIR/redkit-lib.sh"
 
 APT_NEW=0
 APT_PRESENT=0
@@ -21,13 +18,20 @@ GIT_CLONED=0
 GIT_UPDATED=0
 GIT_PRESENT=0
 GIT_FAILED=0
+PINNED_COUNT=0
+UPDATED_COUNT=0
+SKIPPED_COUNT=0
+FAILED_COUNT=0
 
 PROFILE=""
 ASSUME_YES=0
+UPGRADE=0
 for arg in "$@"; do
     case "$arg" in
         --profile=*) PROFILE="${arg#*=}" ;;
         --yes|-y)    ASSUME_YES=1 ;;
+        --upgrade)   UPGRADE=1 ;;
+        -v|--verbose) REDKIT_VERBOSE=1 ;;
         *) echo "Unknown argument: $arg" >&2; exit 1 ;;
     esac
 done
@@ -52,6 +56,10 @@ detect_profile() {
     echo hardware
 }
 
+is_live() {
+    [ -d /run/live ] || grep -qs 'boot=live' /proc/cmdline
+}
+
 if [ -z "$PROFILE" ]; then
     PROFILE="$(detect_profile)"
     if [ "$ASSUME_YES" -eq 0 ] && [ -t 0 ]; then
@@ -65,13 +73,24 @@ case "$PROFILE" in
     container|vm|wsl|hardware) ;;
     *) echo "Invalid profile: $PROFILE" >&2; exit 1 ;;
 esac
+if [ "$UPGRADE" -eq 1 ] && { [ "$PROFILE" = container ] && is_live; }; then
+    echo "Live is frozen. Rebuild the ISO from pinned versions instead." >&2
+    exit 1
+fi
+
 echo ">>> Profile: $PROFILE"
+if [ "$UPGRADE" -eq 1 ]; then
+    echo ">>> Mode: upgrade (unpinned components only)"
+else
+    echo ">>> Mode: install-missing (pins are enforced)"
+fi
 
 SUDO=""
 if [ "$(id -u)" -ne 0 ]; then
     SUDO="sudo"
     command -v sudo >/dev/null || { echo "Root or sudo required" >&2; exit 1; }
 fi
+validate_pins
 
 # Fresh netinst ships "main" only; some packages (e.g. nikto) live in non-free.
 echo ">>> Ensuring APT components: main contrib non-free non-free-firmware"
@@ -84,7 +103,7 @@ if [ -f /etc/apt/sources.list ]; then
         /etc/apt/sources.list
 fi
 
-TARGET_USER="${SUDO_USER:-$USER}"
+TARGET_USER="${SUDO_USER:-${USER:-root}}"
 
 # Pre-answer the wireshark-common debconf question: allow non-root packet
 # capture via dumpcap capabilities + wireshark group (no interactive prompt).
@@ -113,92 +132,49 @@ if getent group wireshark >/dev/null 2>&1; then
     $SUDO usermod -aG wireshark "$TARGET_USER"
 fi
 
-echo ">>> Installing Python tools via pipx"
-# Entry format in pipx-tools.txt:
-#   name                      -> pipx install name (PyPI)
-#   name|git+https://...      -> pipx install from a git repository
-while IFS= read -r line; do
-    entry="${line%% *}"
-    [ -z "$entry" ] && continue
-    if [[ "$entry" == *"|"* ]]; then
-        pkg="${entry%%|*}"
-        spec="${entry#*|}"
+echo ">>> Python and git components"
+printf '%-22s | %-20s | %-20s | %s\n' "Component" "Installed" "Pinned/target" "Action"
+while IFS= read -r component; do
+    component_is_pinned "$component" && PINNED_COUNT=$((PINNED_COUNT + 1))
+    if component_apply "$([ "$UPGRADE" -eq 1 ] && echo upgrade || echo install)" "$component"; then
+        case "$COMPONENT_ACTION" in
+            installed)
+                [ "${component%%:*}" = pipx ] && PIPX_INSTALLED=$((PIPX_INSTALLED + 1)) || GIT_CLONED=$((GIT_CLONED + 1))
+                ;;
+            updated)
+                UPDATED_COUNT=$((UPDATED_COUNT + 1))
+                [ "${component%%:*}" = pipx ] || GIT_UPDATED=$((GIT_UPDATED + 1))
+                ;;
+            skipped)
+                SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
+                if [ "${component%%:*}" = pipx ]; then
+                    PIPX_PRESENT=$((PIPX_PRESENT + 1))
+                else
+                    GIT_PRESENT=$((GIT_PRESENT + 1))
+                fi
+                ;;
+        esac
     else
-        pkg="$entry"
-        spec="$entry"
+        FAILED_COUNT=$((FAILED_COUNT + 1))
+        [ "${component%%:*}" = pipx ] || GIT_FAILED=$((GIT_FAILED + 1))
     fi
-    if $SUDO env PIPX_HOME="$PIPX_HOME" PIPX_BIN_DIR="$PIPX_BIN_DIR" \
-            pipx list --short 2>/dev/null | grep -q "^${pkg} "; then
-        PIPX_PRESENT=$((PIPX_PRESENT + 1))
-        echo "    $pkg — already installed"
-    else
-        $SUDO env PIPX_HOME="$PIPX_HOME" PIPX_BIN_DIR="$PIPX_BIN_DIR" \
-            pipx install "$spec"
-        PIPX_INSTALLED=$((PIPX_INSTALLED + 1))
-    fi
-done < <(grep -E '^[a-zA-Z0-9]' "$DIR/pipx-tools.txt")
+done < <(component_list)
 
 echo ">>> evil-winrm"
 GEM_STATUS="already installed"
 if ! gem list -i evil-winrm >/dev/null 2>&1; then
-    $SUDO gem install evil-winrm
-    GEM_STATUS="installed"
+    run_quiet $SUDO gem install evil-winrm || {
+        GEM_STATUS="failed"
+        FAILED_COUNT=$((FAILED_COUNT + 1))
+    }
+    [ "$GEM_STATUS" = failed ] || GEM_STATUS="installed"
 fi
 
-echo ">>> Installing git projects into $TOOLS_DIR"
 $SUDO mkdir -p "$TOOLS_DIR" "$WORDLISTS_DIR"
-
-clone_or_pull() {
-    local before after
-    if [ -d "$2/.git" ]; then
-        before="$($SUDO git -C "$2" rev-parse HEAD 2>/dev/null || true)"
-        if $SUDO git -C "$2" pull --ff-only; then
-            after="$($SUDO git -C "$2" rev-parse HEAD 2>/dev/null || true)"
-            if [ "$before" != "$after" ]; then
-                GIT_UPDATED=$((GIT_UPDATED + 1))
-            else
-                GIT_PRESENT=$((GIT_PRESENT + 1))
-            fi
-        else
-            GIT_FAILED=$((GIT_FAILED + 1))
-        fi
-    else
-        $SUDO git clone --depth 1 "$1" "$2"
-        GIT_CLONED=$((GIT_CLONED + 1))
-    fi
-}
-
-while IFS='|' read -r name url kind entry; do
-    case "$name" in ''|'#'*) continue ;; esac
-    target="$TOOLS_DIR/$name"
-    clone_or_pull "$url" "$target"
-    case "$kind" in
-        venv)
-            [ -d "$target/.venv" ] || $SUDO python3 -m venv "$target/.venv"
-            if [ -f "$target/requirements.txt" ]; then
-                $SUDO "$target/.venv/bin/pip" install -q -r "$target/requirements.txt"
-            fi
-            printf '#!/bin/sh\nexec %s/.venv/bin/python3 %s/%s "$@"\n' \
-                "$target" "$target" "$entry" | $SUDO tee "/usr/local/bin/$name" >/dev/null
-            $SUDO chmod +x "/usr/local/bin/$name"
-            ;;
-        script)
-            printf '#!/bin/sh\nexec python3 %s/%s "$@"\n' \
-                "$target" "$entry" | $SUDO tee "/usr/local/bin/$name" >/dev/null
-            $SUDO chmod +x "/usr/local/bin/$name"
-            ;;
-        bash)
-            $SUDO chmod +x "$target/$entry"
-            $SUDO ln -sf "$target/$entry" "/usr/local/bin/$entry"
-            ;;
-        plain) ;;
-    esac
-done < "$DIR/git-tools.txt"
-
 ROCKYOU_STATUS="already present"
 if [ ! -f "$WORDLISTS_DIR/rockyou.txt" ]; then
     echo ">>> Downloading rockyou.txt (~133 MB)"
-    if $SUDO curl -fL --retry 2 -o "$WORDLISTS_DIR/rockyou.txt" \
+    if run_quiet $SUDO curl -fL --retry 2 -o "$WORDLISTS_DIR/rockyou.txt" \
             https://github.com/brannondorsey/naive-hashcat/releases/download/data/rockyou.txt; then
         ROCKYOU_STATUS="downloaded"
     else
@@ -208,7 +184,6 @@ if [ ! -f "$WORDLISTS_DIR/rockyou.txt" ]; then
 fi
 
 TARGET_HOME="$(getent passwd "$TARGET_USER" | cut -d: -f6)"
-REDKIT_BIN=/usr/local/bin/redkit
 CLI_STATUS="already configured"
 echo ">>> redkit CLI"
 if [ "$(readlink "$REDKIT_BIN" 2>/dev/null || true)" != "$DIR/redkit.sh" ]; then
@@ -248,6 +223,7 @@ cat <<EOF
 >>> Change summary
     Profile:        $PROFILE
     APT packages:   $APT_NEW newly requested; $APT_PRESENT already present
+    Components:     $PINNED_COUNT pinned; $UPDATED_COUNT updated; $SKIPPED_COUNT skipped; $FAILED_COUNT failed
     pipx tools:     $PIPX_INSTALLED installed; $PIPX_PRESENT already present
     evil-winrm:     $GEM_STATUS
     Git projects:   $GIT_CLONED cloned; $GIT_UPDATED updated; $GIT_PRESENT unchanged; $GIT_FAILED failed
@@ -266,3 +242,5 @@ cat <<EOF
       gpg --full-generate-key
       pass init "<your-gpg-id>"
 EOF
+
+[ "$FAILED_COUNT" -eq 0 ]

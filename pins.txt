@@ -1,0 +1,16 @@
+# redkit version pins.
+#
+# Exact PyPI version for a pipx package:
+#   pipx:impacket=0.12.0
+#   pipx:mitmproxy=10.4.2
+#
+# Tag or full/short commit for a git clone:
+#   git:responder=1a2b3c4d
+#   git:sqlmap=1.8.1
+#
+# Git-backed pipx packages also use git pins:
+#   git:netexec=v1.4.0
+#   git:enum4linux-ng=1.3.10
+#
+# Pinned components are never automatically upgraded. Unknown names produce
+# a warning. APT packages are intentionally not pinned.

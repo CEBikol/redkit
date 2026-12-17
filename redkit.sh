@@ -19,7 +19,9 @@ Usage:
   redkit -h                 Show this help and the main recommendations
   redkit -s                 Show environment and UFW status (read-only)
   redkit -T                 Show configured and built-in Tmux key bindings
-  redkit -u [setup options] Update the installed toolkit (setup.sh --yes)
+  redkit -u                 Install missing components and enforce pins
+  redkit upgrade            Upgrade unpinned components
+  redkit -u [setup options] Install missing components (setup.sh --yes)
 
 Paths:
   Repository:        $DIR
@@ -179,6 +181,10 @@ case "${1:-}" in
     -u|--update)
         shift
         exec "$DIR/setup.sh" --yes "$@"
+        ;;
+    upgrade)
+        shift
+        exec "$DIR/setup.sh" --yes --upgrade "$@"
         ;;
     *)
         echo "Unknown option: $1" >&2

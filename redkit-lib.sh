@@ -1,0 +1,379 @@
+# Shared component and version helpers for setup.sh and redkit.sh.
+
+TOOLS_DIR="${REDKIT_TOOLS_DIR:-/opt/pentest-tools}"
+WORDLISTS_DIR="$TOOLS_DIR/wordlists"
+PIPX_HOME="${PIPX_HOME:-/opt/pipx}"
+PIPX_BIN_DIR="${PIPX_BIN_DIR:-/usr/local/bin}"
+PINS_FILE="${REDKIT_PINS_FILE:-$DIR/pins.txt}"
+STATE_DIR="${REDKIT_STATE_DIR:-/var/lib/redkit}"
+REDKIT_BIN="${REDKIT_BIN:-/usr/local/bin/redkit}"
+REDKIT_VERBOSE="${REDKIT_VERBOSE:-0}"
+SUDO="${SUDO:-}"
+export PIPX_HOME PIPX_BIN_DIR
+
+component_list() {
+    local line entry name
+    while IFS= read -r line; do
+        entry="${line%% *}"
+        case "$entry" in ''|'#'*) continue ;; esac
+        name="${entry%%|*}"
+        printf 'pipx:%s\n' "$name"
+    done < "$DIR/pipx-tools.txt"
+    while IFS='|' read -r name _; do
+        case "$name" in ''|'#'*) continue ;; esac
+        printf 'git:%s\n' "$name"
+    done < "$DIR/git-tools.txt"
+}
+
+component_resolve() {
+    local name="$1" entry base
+    case "$name" in
+        nxc|nxcdb) name=netexec ;;
+        certipy) name=certipy-ad ;;
+        bloodhound-ce-python) name=bloodhound-ce ;;
+    esac
+    if [[ "$name" == *:* ]]; then
+        if [ "${name%%:*}" = git ] && [ "${name#*:}" = netexec ]; then
+            name="pipx:netexec"
+        elif [ "${name%%:*}" = git ] && [ "${name#*:}" = enum4linux-ng ]; then
+            name="pipx:enum4linux-ng"
+        fi
+        base="${name#*:}"
+        while IFS= read -r entry; do
+            [ "$entry" = "$name" ] && { printf '%s\n' "$name"; return 0; }
+        done < <(component_list)
+    else
+        while IFS= read -r entry; do
+            [ "${entry#*:}" = "$name" ] && { printf '%s\n' "$entry"; return 0; }
+        done < <(component_list)
+    fi
+    echo "Unknown component: $1" >&2
+    return 1
+}
+
+pipx_spec() {
+    local name="$1" line entry
+    while IFS= read -r line; do
+        entry="${line%% *}"
+        case "$entry" in ''|'#'*) continue ;; esac
+        if [ "${entry%%|*}" = "$name" ]; then
+            if [[ "$entry" == *'|'* ]]; then
+                printf '%s\n' "${entry#*|}"
+            else
+                printf '%s\n' "$name"
+            fi
+            return 0
+        fi
+    done < "$DIR/pipx-tools.txt"
+    return 1
+}
+
+git_entry() {
+    local name="$1"
+    while IFS='|' read -r entry_name url kind entry; do
+        [ "$entry_name" = "$name" ] || continue
+        printf '%s|%s|%s\n' "$url" "$kind" "$entry"
+        return 0
+    done < "$DIR/git-tools.txt"
+    return 1
+}
+
+pin_lookup() {
+    local key="$1" line
+    [ -f "$PINS_FILE" ] || return 1
+    while IFS= read -r line; do
+        case "$line" in ''|'#'*) continue ;; esac
+        if [ "${line%%=*}" = "$key" ]; then
+            printf '%s\n' "$line"
+            return 0
+        fi
+    done < "$PINS_FILE"
+    return 1
+}
+
+component_pin_entry() {
+    local component="$1" kind="${component%%:*}" name="${component#*:}" spec
+    if [ "$kind" = pipx ]; then
+        spec="$(pipx_spec "$name")"
+        if [[ "$spec" == git+* ]]; then
+            pin_lookup "git:$name" && return 0
+        fi
+    fi
+    pin_lookup "$kind:$name"
+}
+
+component_pin_value() {
+    local entry
+    entry="$(component_pin_entry "$1")" || return 1
+    printf '%s\n' "${entry#*=}"
+}
+
+component_is_pinned() {
+    component_pin_entry "$1" >/dev/null 2>&1
+}
+
+validate_pins() {
+    local line key name entry known
+    [ -f "$PINS_FILE" ] || return 0
+    while IFS= read -r line; do
+        case "$line" in ''|'#'*) continue ;; esac
+        key="${line%%=*}"
+        name="${key#*:}"
+        known=0
+        while IFS= read -r entry; do
+            if [ "$entry" = "$key" ] || { [[ "$key" == git:* ]] && [ "$entry" = "pipx:$name" ]; }; then
+                known=1
+                break
+            fi
+        done < <(component_list)
+        [ "$known" -eq 1 ] || echo "WARNING: unknown pin $key" >&2
+    done < "$PINS_FILE"
+}
+
+run_quiet() {
+    local log status
+    if [ "$REDKIT_VERBOSE" = 1 ]; then
+        "$@"
+        return
+    fi
+    log="$(mktemp "${TMPDIR:-/tmp}/redkit-command.XXXXXX")"
+    if "$@" >"$log" 2>&1; then
+        rm -f -- "$log"
+        return 0
+    fi
+    status=$?
+    cat "$log" >&2
+    rm -f -- "$log"
+    return "$status"
+}
+
+pipx_installed_version() {
+    local wanted="$1" name version
+    while read -r name version _; do
+        [ "$name" = "$wanted" ] && { printf '%s\n' "$version"; return 0; }
+    done < <($SUDO env PIPX_HOME="$PIPX_HOME" PIPX_BIN_DIR="$PIPX_BIN_DIR" pipx list --short 2>/dev/null)
+    return 1
+}
+
+pipx_git_commit() {
+    local name="$1"
+    $SUDO python3 - "$PIPX_HOME/venvs/$name" 2>/dev/null <<'PY'
+import glob
+import json
+import os
+import sys
+
+for path in glob.glob(os.path.join(sys.argv[1], "lib", "python*", "site-packages", "*.dist-info", "direct_url.json")):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+        commit = data.get("vcs_info", {}).get("commit_id")
+        if commit:
+            print(commit)
+            break
+    except (OSError, ValueError):
+        pass
+PY
+}
+
+git_installed_commit() {
+    $SUDO git -C "$TOOLS_DIR/$1" rev-parse HEAD 2>/dev/null
+}
+
+component_installed_version() {
+    local component="$1"
+    case "${component%%:*}" in
+        pipx) pipx_installed_version "${component#*:}" ;;
+        git) git_installed_commit "${component#*:}" ;;
+    esac
+}
+
+component_matches_pin() {
+    local component="$1" pin current kind name spec
+    pin="$(component_pin_value "$component")" || return 1
+    kind="${component%%:*}"
+    name="${component#*:}"
+    if [ "$kind" = pipx ]; then
+        spec="$(pipx_spec "$name")"
+        if [[ "$spec" == git+* ]]; then
+            current="$(pipx_git_commit "$name")"
+            [ -n "$current" ] || return 1
+            [[ "$current" == "$pin"* ]] && return 0
+            return 1
+        fi
+        current="$(pipx_installed_version "$name")" || return 1
+        [ "$current" = "$pin" ]
+        return
+    fi
+    current="$(git_installed_commit "$name")" || return 1
+    [[ "$current" == "$pin"* ]] && return 0
+    local resolved
+    resolved="$($SUDO git -C "$TOOLS_DIR/$name" rev-parse "${pin}^{commit}" 2>/dev/null || true)"
+    [ -n "$resolved" ] && [ "$resolved" = "$current" ]
+}
+
+print_component_result() {
+    local component="$1" from="$2" to="$3" action="$4"
+    printf '%-22s | %-20s | %-20s | %s\n' "$component" "$from" "$to" "$action"
+}
+
+git_checkout_ref() {
+    local target="$1" ref="$2"
+    if $SUDO git -C "$target" cat-file -e "${ref}^{commit}" 2>/dev/null; then
+        run_quiet $SUDO git -C "$target" checkout --detach "$ref"
+    else
+        run_quiet $SUDO git -C "$target" fetch origin "$ref" &&
+            run_quiet $SUDO git -C "$target" checkout --detach FETCH_HEAD
+    fi
+}
+
+git_post_install() {
+    local name="$1" kind="$2" entry="$3" target="$TOOLS_DIR/$1"
+    case "$kind" in
+        venv)
+            [ -d "$target/.venv" ] || run_quiet $SUDO python3 -m venv "$target/.venv" || return 1
+            if [ -f "$target/requirements.txt" ]; then
+                run_quiet $SUDO "$target/.venv/bin/pip" install -q -r "$target/requirements.txt" || return 1
+            fi
+            printf '#!/bin/sh\nexec %s/.venv/bin/python3 %s/%s "$@"\n' \
+                "$target" "$target" "$entry" | $SUDO tee "$PIPX_BIN_DIR/$name" >/dev/null || return 1
+            $SUDO chmod +x "$PIPX_BIN_DIR/$name"
+            ;;
+        script)
+            printf '#!/bin/sh\nexec python3 %s/%s "$@"\n' \
+                "$target" "$entry" | $SUDO tee "$PIPX_BIN_DIR/$name" >/dev/null || return 1
+            $SUDO chmod +x "$PIPX_BIN_DIR/$name"
+            ;;
+        bash)
+            $SUDO chmod +x "$target/$entry" || return 1
+            $SUDO ln -sf "$target/$entry" "$PIPX_BIN_DIR/$entry"
+            ;;
+        plain) ;;
+    esac
+}
+
+component_apply() {
+    local mode="$1" component="$2" override="${3:-}"
+    local kind name installed pin spec target url kind_git entry from to action
+    COMPONENT_ACTION=failed
+    kind="${component%%:*}"
+    name="${component#*:}"
+    installed="$(component_installed_version "$component" 2>/dev/null || true)"
+    from="${installed:-missing}"
+    pin="$(component_pin_value "$component" 2>/dev/null || true)"
+    if [ -n "$override" ]; then pin="$override"; fi
+    to="${pin:-latest}"
+
+    if [ "$kind" = pipx ]; then
+        spec="$(pipx_spec "$name")"
+        if [[ "$spec" == git+* ]]; then
+            local current_commit=""
+            [ -n "$installed" ] && current_commit="$(pipx_git_commit "$name")"
+            if [ -n "$pin" ] && [ -n "$current_commit" ] && [[ "$current_commit" == "$pin"* ]]; then
+                COMPONENT_ACTION=skipped
+                print_component_result "$component" "$from" "$pin" skipped
+                return 0
+            fi
+            if [ -n "$installed" ] && [ -z "$pin" ] && [ "$mode" != upgrade ]; then
+                COMPONENT_ACTION=skipped
+                print_component_result "$component" "$from" none skipped
+                return 0
+            fi
+        else
+            if [ -n "$installed" ] && { { [ -n "$pin" ] && [ "$installed" = "$pin" ]; } || { [ -z "$pin" ] && [ "$mode" != upgrade ]; }; }; then
+                COMPONENT_ACTION=skipped
+                print_component_result "$component" "$from" "${pin:-none}" skipped
+                return 0
+            fi
+        fi
+
+        local install_spec="$spec"
+        [ -n "$pin" ] && install_spec="$spec@$pin"
+        if [[ "$spec" != git+* ]] && [ -n "$pin" ]; then install_spec="$name==$pin"; fi
+        if [ "$mode" = upgrade ] && [ -n "$installed" ] && [ -z "$pin" ]; then
+            if ! run_quiet $SUDO env PIPX_HOME="$PIPX_HOME" PIPX_BIN_DIR="$PIPX_BIN_DIR" pipx upgrade "$name"; then
+                print_component_result "$component" "$from" "$to" failed
+                return 1
+            fi
+        elif [ -n "$installed" ]; then
+            if ! run_quiet $SUDO env PIPX_HOME="$PIPX_HOME" PIPX_BIN_DIR="$PIPX_BIN_DIR" pipx install --force "$install_spec"; then
+                print_component_result "$component" "$from" "$to" failed
+                return 1
+            fi
+        else
+            if ! run_quiet $SUDO env PIPX_HOME="$PIPX_HOME" PIPX_BIN_DIR="$PIPX_BIN_DIR" pipx install "$install_spec"; then
+                print_component_result "$component" "$from" "$to" failed
+                return 1
+            fi
+        fi
+        to="$(pipx_installed_version "$name" 2>/dev/null || echo unknown)"
+        if [ "$mode" = rollback ]; then COMPONENT_ACTION="rolled back";
+        elif [ -z "$installed" ]; then COMPONENT_ACTION=installed;
+        elif [ "$from" = "$to" ]; then COMPONENT_ACTION=skipped;
+        else COMPONENT_ACTION=updated; fi
+        print_component_result "$component" "$from" "$to" "$COMPONENT_ACTION"
+        return 0
+    fi
+
+    target="$TOOLS_DIR/$name"
+    url="$(git_entry "$name")"
+    kind_git="$(cut -d'|' -f2 <<< "$url")"
+    entry="$(cut -d'|' -f3 <<< "$url")"
+    url="${url%%|*}"
+    local before="$installed" changed=0
+    if [ ! -d "$target/.git" ]; then
+        if [ -n "$pin" ]; then
+            run_quiet $SUDO git clone "$url" "$target" && git_checkout_ref "$target" "$pin"
+        else
+            run_quiet $SUDO git clone --depth 1 "$url" "$target"
+        fi || {
+            print_component_result "$component" "$from" "$to" failed
+            return 1
+        }
+        changed=1
+    elif [ -n "$pin" ]; then
+        local resolved current
+        current="$(git_installed_commit "$name")"
+        resolved="$($SUDO git -C "$target" rev-parse "${pin}^{commit}" 2>/dev/null || true)"
+        if [[ "$current" != "$pin"* ]] && [ "$current" != "$resolved" ]; then
+            if ! git_checkout_ref "$target" "$pin"; then
+                print_component_result "$component" "$from" "$to" failed
+                return 1
+            fi
+            changed=1
+        fi
+    elif [ "$mode" = upgrade ]; then
+        if ! $SUDO git -C "$target" symbolic-ref -q HEAD >/dev/null 2>&1; then
+            local remote_default branch
+            run_quiet $SUDO git -C "$target" remote set-head origin --auto
+            remote_default="$($SUDO git -C "$target" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"
+            branch="${remote_default#origin/}"
+            if [ -z "$branch" ]; then
+                print_component_result "$component" "$from" "$to" failed
+                return 1
+            fi
+            if $SUDO git -C "$target" show-ref --verify --quiet "refs/heads/$branch"; then
+                run_quiet $SUDO git -C "$target" checkout "$branch"
+            else
+                run_quiet $SUDO git -C "$target" checkout -b "$branch" "origin/$branch"
+            fi
+        fi
+        if ! run_quiet $SUDO git -C "$target" pull --ff-only; then
+            print_component_result "$component" "$from" "$to" failed
+            return 1
+        fi
+        [ "$(git_installed_commit "$name")" != "$before" ] && changed=1
+    fi
+    if [ "$changed" -eq 1 ]; then
+        if ! git_post_install "$name" "$kind_git" "$entry"; then
+            print_component_result "$component" "$from" "$to" failed
+            return 1
+        fi
+    fi
+    to="$(git_installed_commit "$name" 2>/dev/null || echo unknown)"
+    if [ "$changed" -eq 0 ]; then COMPONENT_ACTION=skipped;
+    elif [ "$mode" = rollback ]; then COMPONENT_ACTION="rolled back";
+    elif [ -z "$before" ]; then COMPONENT_ACTION=installed;
+    else COMPONENT_ACTION=updated; fi
+    print_component_result "$component" "${before:-missing}" "$to" "$COMPONENT_ACTION"
+}
