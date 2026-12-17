@@ -22,7 +22,7 @@
 
 ```bash
 # VM / WSL / железо
-git clone https://github.com/CEBikol/redkit.git redkit && cd redkit
+git clone <url> redkit && cd redkit
 chmod +x setup.sh hardening.sh
 ./setup.sh                # среда определяется автоматически
 sudo ./hardening.sh       # опционально

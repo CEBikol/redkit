@@ -1,6 +1,6 @@
 #!/bin/sh
-# Chroot-хук live-build: весь инструментарий ставится общим setup.sh.
-# Профиль container подходит для chroot: без systemctl и chsh.
-# apt-пакеты уже установлены через package-list, setup.sh их лишь проверит.
+# live-build chroot hook: the whole toolkit is installed by the shared setup.sh.
+# The container profile fits chroot: no systemctl, no chsh.
+# apt packages are already installed via the package list, setup.sh just verifies them.
 set -e
 /opt/redkit/setup.sh --profile=container --yes
