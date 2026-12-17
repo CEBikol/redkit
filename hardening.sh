@@ -1,23 +1,18 @@
 #!/bin/bash
 # ============================================
-# hardening.sh — baseline protection for the attacking machine.
+# hardening.sh — install baseline protection packages.
 # Run AFTER setup.sh, manually: sudo ./hardening.sh
 #
-# What it does (VM / hardware only):
-#   - ufw: deny incoming, allow outgoing, allow SSH (keeps your access)
-#   - fail2ban for sshd
-#   - unattended-upgrades (security updates)
-# WSL: unattended-upgrades only (perimeter is protected by Windows Firewall).
-# Docker / Live: refuses — hardening makes no sense there.
+# VM / hardware: ufw, fail2ban, unattended-upgrades.
+# WSL: unattended-upgrades only.
+# Docker / Live: no packages installed.
 #
-# What it deliberately does NOT do:
-#   - SSH key-only auth / PasswordAuthentication no — manual step:
-#     set up the key, verify login, then disable passwords
-#   - IPv6 is NOT disabled (required by mitm6)
-#   - No sysctl hardening (forwarding, namespaces) — breaks pivot/containers
-#
-# Temporarily open the lab segment for Responder/reverse shells:
-#   redkit -o [CIDR] / redkit -c [CIDR]  (installed by setup.sh)
+# This script deliberately applies no configuration:
+#   - no UFW rules, defaults, or activation
+#   - no service enablement
+#   - no automatic-update configuration
+#   - no SSH, IPv6, or sysctl changes
+# Review and apply the printed standard commands manually.
 # ============================================
 set -euo pipefail
 
@@ -41,64 +36,69 @@ PROFILE="$(detect_profile)"
 echo ">>> Environment: $PROFILE"
 
 SUDO=""
-[ "$(id -u)" -ne 0 ] && SUDO="sudo"
-
-have_systemd() { command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; }
+if [ "$(id -u)" -ne 0 ]; then
+    SUDO="sudo"
+    command -v sudo >/dev/null || { echo "Root or sudo required" >&2; exit 1; }
+fi
 
 case "$PROFILE" in
     container)
-        echo "Hardening does not apply inside a container: no systemd, updates = rebuild."
-        echo "Protection is launch discipline: no --privileged, capabilities only as needed."
+        echo "No packages installed: update and protect the container image instead."
         exit 0
         ;;
     live)
-        echo "Hardening is not needed in live: read-only system, no sshd installed."
-        echo "Protection is LUKS on persistence and ports opened only during attacks."
+        echo "No packages installed: use LUKS persistence and review rules manually."
         exit 0
         ;;
     wsl)
-        echo ">>> WSL: installing unattended-upgrades only"
-        $SUDO apt update && $SUDO apt install -y unattended-upgrades
-        printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' \
-            | $SUDO tee /etc/apt/apt.conf.d/20auto-upgrades >/dev/null
-        echo ">>> WSL perimeter is protected by Windows Firewall; ufw is not enabled here."
-        exit 0
+        PKGS=(unattended-upgrades)
+        ;;
+    vm|hardware)
+        PKGS=(ufw fail2ban unattended-upgrades)
         ;;
 esac
 
-# --- VM / hardware: full set ---
-echo ">>> Packages: ufw, fail2ban, unattended-upgrades"
+echo ">>> Installing packages only: ${PKGS[*]}"
 $SUDO apt update
-DEBIAN_FRONTEND=noninteractive $SUDO apt install -y ufw fail2ban unattended-upgrades
-
-echo ">>> Automatic security updates"
-printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' \
-    | $SUDO tee /etc/apt/apt.conf.d/20auto-upgrades >/dev/null
-
-echo ">>> ufw: deny incoming / allow outgoing / allow SSH"
-$SUDO ufw default deny incoming
-$SUDO ufw default allow outgoing
-$SUDO ufw allow OpenSSH comment 'management access'
-$SUDO ufw --force enable
-
-if have_systemd; then
-    $SUDO systemctl enable --now fail2ban
-else
-    echo ">>> systemd is not active, fail2ban will start on next boot with systemd"
-fi
+DEBIAN_FRONTEND=noninteractive $SUDO apt install -y "${PKGS[@]}"
 
 cat <<EOF
 
->>> Done. Status: sudo ufw status verbose
+>>> Package installation complete.
+No firewall rules, services, or update configuration were changed.
+EOF
 
-SSH key-only auth — manual, in this order:
+if [ "$PROFILE" = wsl ]; then
+    cat <<'EOF'
+WSL perimeter filtering remains on the Windows side.
+To configure automatic updates manually:
+  sudoedit /etc/apt/apt.conf.d/20auto-upgrades
+EOF
+else
+    cat <<'EOF'
+Review and apply the standard commands manually:
+  sudo ufw default deny incoming
+  sudo ufw default allow outgoing
+  sudo ufw allow OpenSSH comment 'management access'
+  sudo ufw enable
+  sudo systemctl enable --now fail2ban
+  sudoedit /etc/apt/apt.conf.d/20auto-upgrades
+
+Check the result:
+  sudo ufw status verbose
+  systemctl status fail2ban --no-pager
+
+Temporary lab access (use the same CIDR when deleting the rule):
+  sudo ufw allow from 192.168.56.0/24 comment 'lab session'
+  sudo ufw delete allow from 192.168.56.0/24
+EOF
+fi
+
+cat <<'EOF'
+SSH key-only auth remains a separate manual step:
   1. On the host: ssh-copy-id user@this-machine
   2. Verify key login in a NEW session (keep the old one open)
-  3. Only then: PasswordAuthentication no, PermitRootLogin no in /etc/ssh/sshd_config
+  3. Only then edit PasswordAuthentication and PermitRootLogin in sshd_config
 
-During Responder / reverse-shell / mitm6, open the lab segment:
-  redkit -o            # allow inbound from \$LAB_NET (default 192.168.56.0/24)
-  redkit -o 10.0.0.0/24
-  redkit -c 10.0.0.0/24
-  redkit -s            # check UFW status
+IPv6 and sysctl settings are not changed.
 EOF

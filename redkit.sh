@@ -1,5 +1,5 @@
 #!/bin/bash
-# redkit.sh — command-line helper for an installed redkit environment.
+# redkit.sh — help, status and updates for an installed redkit environment.
 set -euo pipefail
 
 SCRIPT="$(readlink -f "${BASH_SOURCE[0]}")"
@@ -13,43 +13,60 @@ fi
 
 usage() {
     cat <<EOF
-redkit — console toolkit helper
+redkit — console toolkit help and maintenance
 
 Usage:
   redkit -h                 Show this help and the main recommendations
-  redkit -o [CIDR]          Allow inbound traffic from the lab network
-  redkit -c [CIDR]          Remove the inbound lab network rule
-  redkit -s                 Show environment and UFW status
+  redkit -s                 Show environment and UFW status (read-only)
   redkit -u [setup options] Update the installed toolkit (setup.sh --yes)
-  redkit -H                 Run the optional hardening script
 
-Defaults and paths:
-  Lab network:       $LAB_NET (override with LAB_NET or an explicit CIDR)
+Paths:
   Repository:        $DIR
   Python tools:      /opt/pipx
   Git projects:      /opt/pentest-tools
   Documentation:     $DIR/TOOLS.txt
 
-Typical authorized lab session:
-  redkit -s
-  redkit -o 10.0.0.0/24
-  # Run only the required lab tools and listeners.
-  redkit -c 10.0.0.0/24
-
-  Open and close the lab network immediately before and after the activity.
-  Without an argument, -o and -c use LAB_NET. Keep the management SSH rule.
-
-First-time setup and maintenance:
+Updates and shell:
   redkit -u                  Install missing items and refresh the toolkit
   redkit -u --profile=vm     Force a profile for this update
-  redkit -H                  Enable UFW, Fail2ban and security updates
   exec zsh                   Load the configured shell without re-login
 
-Network checks and interactive configuration:
+System inspection with standard tools:
+  systemctl status ssh --no-pager
   nmcli device status
   nmtui
-  # The one-time VM migration from /etc/network/interfaces is in TOOLS.txt.
-  # Perform that migration from the VM console, not over SSH.
+  ip -br addr
+  ip route
+  df -h
+  free -h
+  # Perform the one-time VM network migration from the VM console, not SSH.
+  # The commands are in TOOLS.txt.
+
+Manual UFW workflow:
+  sudo ufw status verbose
+  sudo ufw allow from 10.0.0.0/24 comment 'lab session'
+  # Perform only the authorized lab activity.
+  sudo ufw delete allow from 10.0.0.0/24
+
+  LAB_NET is currently $LAB_NET. Prefer an explicit CIDR or a single host (/32).
+  Delete the same CIDR that was allowed. Opening a rule does not configure
+  routes, NAT, listeners, or network interfaces. Stop listeners separately.
+
+Manual hardening:
+  sudo $DIR/hardening.sh
+  # The script installs UFW, Fail2ban and unattended-upgrades only.
+  # It does not change firewall rules, services, or update configuration.
+
+  sudo ufw default deny incoming
+  sudo ufw default allow outgoing
+  sudo ufw allow OpenSSH comment 'management access'
+  sudo ufw enable
+  sudo systemctl enable --now fail2ban
+  sudoedit /etc/apt/apt.conf.d/20auto-upgrades
+
+  Review every command before applying it. Keep SSH access until key login
+  has been verified in a new session. Do not disable IPv6 or apply generic
+  sysctl hardening: that can break mitm6, pivoting, or containers.
 
 Core installation checks:
   nxc --version              # Prints the version; may exit 1 without a protocol
@@ -67,36 +84,8 @@ Docker with layer-2 access:
 
 Safety:
   Use redkit only for systems and labs you are authorized to test.
-  Do not leave lab firewall rules open after the session.
+  Use the standard system tools directly so their effects remain explicit.
 EOF
-}
-
-require_ufw() {
-    if ! command -v ufw >/dev/null 2>&1; then
-        echo "UFW is not installed. Run redkit -H on VM or hardware first." >&2
-        exit 1
-    fi
-    if [ -n "$SUDO" ] && ! command -v sudo >/dev/null 2>&1; then
-        echo "Root or sudo is required to manage UFW." >&2
-        exit 1
-    fi
-}
-
-lab_open() {
-    [ "$#" -le 1 ] || { echo "Usage: redkit -o [CIDR]" >&2; exit 1; }
-    local cidr="${1:-$LAB_NET}"
-    require_ufw
-    $SUDO ufw allow from "$cidr" comment 'redkit lab session'
-    echo "Inbound lab access opened for $cidr."
-    echo "Close it after the session: redkit -c $cidr"
-}
-
-lab_close() {
-    [ "$#" -le 1 ] || { echo "Usage: redkit -c [CIDR]" >&2; exit 1; }
-    local cidr="${1:-$LAB_NET}"
-    require_ufw
-    $SUDO ufw delete allow from "$cidr"
-    echo "Inbound lab access closed for $cidr."
 }
 
 show_status() {
@@ -109,23 +98,19 @@ show_status() {
     echo "  Git projects: $([ -d /opt/pentest-tools ] && echo present || echo missing)"
     if command -v ufw >/dev/null 2>&1; then
         echo
-        $SUDO ufw status verbose
+        if [ -n "$SUDO" ] && ! command -v sudo >/dev/null 2>&1; then
+            echo "  UFW: installed; root or sudo is required to inspect its status"
+        else
+            $SUDO ufw status verbose
+        fi
     else
-        echo "  UFW:          not installed (run redkit -H on VM or hardware)"
+        echo "  UFW:          not installed (see redkit -h for manual setup)"
     fi
 }
 
 case "${1:-}" in
     ''|-h|--help)
         usage
-        ;;
-    -o|--open)
-        shift
-        lab_open "$@"
-        ;;
-    -c|--close)
-        shift
-        lab_close "$@"
         ;;
     -s|--status)
         shift
@@ -135,11 +120,6 @@ case "${1:-}" in
     -u|--update)
         shift
         exec "$DIR/setup.sh" --yes "$@"
-        ;;
-    -H|--hardening)
-        shift
-        [ "$#" -eq 0 ] || { echo "Usage: redkit -H" >&2; exit 1; }
-        exec "$DIR/hardening.sh"
         ;;
     *)
         echo "Unknown option: $1" >&2

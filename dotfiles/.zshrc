@@ -31,7 +31,6 @@ export PATH="$HOME/.local/bin:$PATH"
 export SECLISTS=/opt/pentest-tools/seclists
 export ROCKYOU=/opt/pentest-tools/wordlists/rockyou.txt
 
-# --- Lab firewall ---
-# Use redkit -o [CIDR] to open access and redkit -c [CIDR] to close it.
-# Override the default network with LAB_NET or an explicit CIDR.
+# --- Lab network ---
+# Default CIDR for explicit, manual UFW commands documented by redkit -h.
 export LAB_NET=192.168.56.0/24

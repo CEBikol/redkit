@@ -18,8 +18,8 @@ packages.hardware.txt   добавка для железа (firmware, network-ma
 pipx-tools.txt          Python-инструменты, каждый в своём venv
 git-tools.txt           проекты из git (клон + venv/wrapper по типу)
 setup.sh                установка всего выше, автоопределение среды
-redkit.sh               команда redkit: справка, lab-доступ, статус, обновление
-hardening.sh            базовая защита, запуск вручную после setup.sh
+redkit.sh               команда redkit: справка, read-only статус, обновление
+hardening.sh            установка пакетов защиты без применения настроек
 Dockerfile              контейнерный вариант (тот же setup.sh)
 dotfiles/               .zshrc, .tmux.conf, .vimrc
 live/                   сборка live ISO (build-live.sh + хуки)
@@ -55,24 +55,27 @@ VM / WSL / железо (свежая минимальная Debian):
 setup.sh устанавливает /usr/local/bin/redkit как ссылку на redkit.sh.
 Команда доступна в Bash и Zsh; отдельный alias не требуется.
 
-    redkit -h                 справка и основные рекомендации на английском
-    redkit -o [CIDR]          открыть входящий доступ из lab-сети через UFW
-    redkit -c [CIDR]          закрыть ранее открытый доступ
-    redkit -s                 показать среду, пути, shell и UFW status
+    redkit -h                 английская справка и штатные команды
+    redkit -s                 read-only состояние среды и UFW
     redkit -u [--profile=vm]  повторно запустить setup.sh --yes
-    redkit -H                 запустить hardening.sh
 
-Без CIDR команды -o и -c используют LAB_NET (по умолчанию
-192.168.56.0/24). Пример с явной сетью:
+redkit не меняет правила UFW, не включает службы и не запускает hardening.
+Временный lab-доступ настраивается напрямую штатными командами:
 
-    redkit -o 10.0.0.0/24
-    # авторизованная работа в лаборатории
-    redkit -c 10.0.0.0/24
+    sudo ufw status verbose
+    sudo ufw allow from 10.0.0.0/24 comment 'lab session'
+    sudo ufw delete allow from 10.0.0.0/24
 
-redkit -o/-c заменяют прежние функции lab-open/lab-close. Если CLI ещё не
-установлен, первый переход на существующей системе выполняется через
-./setup.sh --yes. Дальнейшие обновления: redkit -u. После обновления
-выполнить exec zsh или перелогиниться.
+Использовать одинаковый CIDR при добавлении и удалении правила. Для одной
+машины предпочтителен /32. LAB_NET остаётся подсказкой для ручных команд,
+по умолчанию 192.168.56.0/24.
+
+hardening.sh только устанавливает пакеты ufw, fail2ban и unattended-upgrades.
+Правила UFW, службы и автоматические обновления настраиваются вручную.
+
+Если CLI ещё не установлен, первый переход на существующей системе
+выполняется через ./setup.sh --yes. Дальнейшие обновления: redkit -u.
+После обновления выполнить exec zsh или перелогиниться.
 
 ------------------------------------------------------------
 Состав: база и комфорт терминала
@@ -238,24 +241,42 @@ OVS/vSwitch недоступна, доступны только косвенны
 Харденинг
 ------------------------------------------------------------
 
-sudo ./hardening.sh после setup.sh. Среда определяется автоматически:
+sudo ./hardening.sh после setup.sh устанавливает пакеты, но не применяет
+настройки. Среда определяется автоматически:
 
-VM / hardware : ufw (deny incoming, allow outgoing, allow SSH),
-                fail2ban, unattended-upgrades.
+VM / hardware : ufw, fail2ban, unattended-upgrades.
 WSL           : только unattended-upgrades, периметр — Windows Firewall.
-Docker / Live : отказ с пояснением, там это бессмысленно.
+Docker / Live : пакеты не устанавливаются.
+
+Никакие правила UFW, службы, файлы конфигурации, SSH, IPv6 или sysctl
+скрипт не изменяет. Настройка выполняется вручную штатными командами:
+
+    sudo ufw default deny incoming
+    sudo ufw default allow outgoing
+    sudo ufw allow OpenSSH comment 'management access'
+    sudo ufw enable
+    sudo systemctl enable --now fail2ban
+    sudoedit /etc/apt/apt.conf.d/20auto-upgrades
+
+Проверка:
+
+    sudo ufw status verbose
+    systemctl status fail2ban --no-pager
 
 SSH по ключам — только вручную: сначала ssh-copy-id и проверка входа
 в новой сессии, потом отключение парольной аутентификации.
 IPv6 не отключается (mitm6), sysctl-hardening не применяется (ломает pivot).
 
 Входящий файрвол мешает Responder/mitm6/reverse-shell — на время атаки
-открывается сегмент лабы командой redkit:
+сегмент лабы открывается и закрывается напрямую через UFW:
 
-    redkit -o              # разрешить входящие из $LAB_NET (192.168.56.0/24)
-    redkit -o 10.0.0.0/24  # или другой сегмент
-    redkit -c 10.0.0.0/24  # закрыть обратно
-    redkit -s              # проверить состояние UFW
+    sudo ufw allow from 192.168.56.0/24 comment 'lab session'
+    sudo ufw allow from 10.0.0.0/24 comment 'lab session'
+    sudo ufw delete allow from 10.0.0.0/24
+    sudo ufw status verbose
+
+Использовать одинаковый CIDR при добавлении и удалении. Правило разрешает
+все входящие порты из указанной сети; для одной машины лучше указать /32.
 
 ------------------------------------------------------------
 Сценарии работы по типам установки
