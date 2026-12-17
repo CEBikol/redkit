@@ -14,86 +14,294 @@ source "$DIR/redkit-lib.sh"
 
 usage() {
     cat <<EOF
-redkit — console toolkit help and maintenance
+redkit - console toolkit help and maintenance
 
-Usage:
-  redkit -h                 Show this help and the main recommendations
-  redkit -s                 Show environment and UFW status (read-only)
+Commands:
+  redkit -h                 Show this overview
+  redkit -s                 Show installed/pinned versions and system status
   redkit -T                 Show configured and built-in Tmux key bindings
   redkit -u                 Install missing components and enforce pins
-  redkit upgrade [--dry-run] [name...]
-                            Snapshot state and upgrade unpinned components
-  redkit freeze [name...]   Pin current component versions
-  redkit rollback [name...] Restore versions from pins.txt
+  redkit upgrade            Snapshot and upgrade unpinned components
+  redkit freeze             Record installed versions in pins.txt
+  redkit rollback           Restore versions from pins.txt or a state file
   redkit snapshot           Save the current component state
   redkit doctor             Run read-only health checks
-  redkit -u [setup options] Install missing components (setup.sh --yes)
+
+Use redkit <command> -h for complete command documentation.
+For -u, -s and -T use, for example: redkit -u -h
+
+Main scenarios:
+  redkit -u
+  redkit upgrade --dry-run
+  redkit upgrade nxc sqlmap
+  redkit freeze nxc
+  redkit rollback nxc
+
+Recommended upgrade ritual:
+  1. Create a VM snapshot.
+  2. redkit upgrade
+  3. redkit doctor
+  4. On failure: redkit rollback --state latest [name...]
 
 Paths:
-  Repository:        $DIR
-  Python tools:      /opt/pipx
-  Git projects:      /opt/pentest-tools
-  Documentation:     $DIR/TOOLS.txt
+  Repository:    $DIR
+  Pins:          $PINS_FILE
+  Python tools:  $PIPX_HOME
+  Git projects:  $TOOLS_DIR
+  State files:   $STATE_DIR
+  Documentation: $DIR/TOOLS.txt
 
-Updates and shell:
-  redkit -u                  Install missing items and refresh the toolkit
-  redkit -u --profile=vm     Force a profile for this update
-  exec zsh                   Load the configured shell without re-login
-
-System inspection with standard tools:
-  systemctl status ssh --no-pager
-  nmcli device status
-  nmtui
-  ip -br addr
-  ip route
-  df -h
-  free -h
-  # Perform the one-time VM network migration from the VM console, not SSH.
-  # The commands are in TOOLS.txt.
-
-Manual UFW workflow:
+Manual UFW workflow (redkit does not apply these commands):
   sudo ufw status verbose
   sudo ufw allow from 10.0.0.0/24 comment 'lab session'
-  # Perform only the authorized lab activity.
   sudo ufw delete allow from 10.0.0.0/24
 
-  LAB_NET is currently $LAB_NET. Prefer an explicit CIDR or a single host (/32).
-  Delete the same CIDR that was allowed. Opening a rule does not configure
-  routes, NAT, listeners, or network interfaces. Stop listeners separately.
-
 Manual hardening:
-  sudo $DIR/hardening.sh
-  # The script installs UFW, Fail2ban and unattended-upgrades only.
-  # It does not change firewall rules, services, or update configuration.
-
+  sudo $DIR/hardening.sh    # Install packages only; apply no configuration
   sudo ufw default deny incoming
   sudo ufw default allow outgoing
   sudo ufw allow OpenSSH comment 'management access'
   sudo ufw enable
   sudo systemctl enable --now fail2ban
-  sudoedit /etc/apt/apt.conf.d/20auto-upgrades
 
-  Review every command before applying it. Keep SSH access until key login
-  has been verified in a new session. Do not disable IPv6 or apply generic
-  sysctl hardening: that can break mitm6, pivoting, or containers.
+Use redkit only for systems and labs you are authorized to test.
+EOF
+}
 
-Core installation checks:
-  nxc --version              # Prints the version; may exit 1 without a protocol
-  evil-winrm --version
-  sqlmap --version
-  mitmproxy --version
-  ls /opt/pentest-tools
+usage_update() {
+    cat <<'EOF'
+redkit -u - install missing components and enforce pins
 
-Local secrets:
-  gpg --full-generate-key
-  pass init "<your-gpg-id>"
+Syntax:
+  redkit -u [--profile=container|vm|wsl|hardware] [--yes] [-v]
 
-Docker with layer-2 access:
-  docker run -it --rm --network host --cap-add NET_RAW --cap-add NET_ADMIN pentest-kit
+Arguments and flags:
+  --profile=PROFILE  Force the environment profile instead of auto-detection.
+  --yes              Accept the detected profile; redkit -u supplies it anyway.
+  -v, --verbose      Show full apt, pipx and git output instead of compact output.
+  -h, --help         Show this help without changing the system.
 
-Safety:
-  Use redkit only for systems and labs you are authorized to test.
-  Use the standard system tools directly so their effects remain explicit.
+Behavior and side effects:
+  Installs APT packages and missing pipx/git/gem components. Existing unpinned
+  pipx packages and git clones are not upgraded. A mismatching pinned component
+  is brought to its pinned version. Also refreshes the redkit symlink, dotfiles,
+  login shell and profile-specific SSH/NetworkManager setup.
+  APT versions are not pinned or rolled back.
+
+Exit codes:
+  0  All requested operations completed.
+  1  Invalid arguments or at least one component failed.
+
+Examples:
+  redkit -u
+  redkit -u --profile=vm
+  redkit -u -v
+EOF
+}
+
+usage_upgrade() {
+    cat <<'EOF'
+redkit upgrade - upgrade unpinned components
+
+Syntax:
+  redkit upgrade [--dry-run] [-v] [name...]
+
+Arguments and flags:
+  name...          Upgrade only these components; aliases such as nxc are allowed.
+  --dry-run        Print installed/target/action without changing anything.
+  -v, --verbose    Show full pipx and git output instead of compact output.
+  -h, --help       Show this help without creating a snapshot.
+
+Behavior and side effects:
+  Creates /var/lib/redkit/state-<timestamp>.txt and updates the latest symlink
+  before any actual upgrade. Pinned components are never upgraded. Without names
+  all components are considered; with names all other components are untouched.
+  The latest 10 state files are retained. APT packages are not upgraded here.
+
+Live restriction:
+  Upgrade is rejected inside Live. On a VM use upgrade -> doctor -> freeze ->
+  commit pins.txt -> tag stable-* -> build-live.sh -> write a new Live USB.
+
+Exit codes:
+  0  The plan or all requested upgrades completed.
+  1  Invalid input, target lookup failure, or a component failed.
+
+Examples:
+  redkit upgrade --dry-run
+  redkit upgrade nxc sqlmap
+  redkit upgrade -v mitmproxy
+EOF
+}
+
+usage_freeze() {
+    cat <<'EOF'
+redkit freeze - record installed versions in pins.txt
+
+Syntax:
+  redkit freeze [name...]
+  redkit freeze -h
+
+Arguments and flags:
+  name...       Freeze only these components; aliases such as nxc are allowed.
+  -h, --help    Show this help without writing files.
+
+Behavior and side effects:
+  Without names, rewrites pins.txt with every installed component version.
+  With names, replaces only those entries and preserves all other lines,
+  including comments and blank lines. Creates pins.txt.bak before writing.
+  Git clones use full commit hashes. Git-backed pipx packages use their VCS
+  commit from direct_url.json. Missing components cannot be frozen selectively.
+
+Exit codes:
+  0  pins.txt was written successfully.
+  1  Unknown, missing or unreadable component; no intended update is hidden.
+
+Examples:
+  redkit freeze
+  redkit freeze nxc sqlmap
+  redkit freeze mitmproxy
+EOF
+}
+
+usage_rollback() {
+    cat <<'EOF'
+redkit rollback - restore component versions
+
+Syntax:
+  redkit rollback [-v] [name...]
+  redkit rollback --state <file|latest> [-v] [name...]
+
+Arguments and flags:
+  name...           Roll back only these components; other components are untouched.
+  --state FILE      Read versions from a state file instead of pins.txt.
+                    "latest" resolves to /var/lib/redkit/latest.
+  -v, --verbose     Show full pipx and git output instead of compact output.
+  -h, --help        Show this help without changing components.
+
+Behavior and side effects:
+  Uses pipx install --force for Python packages and git checkout for clones.
+  Reinstalls venv requirements after a git checkout. Without names all listed
+  components with a target are considered; components without a target are skipped.
+  APT is never rolled back. State rollback suggests freeze for the restored versions.
+  Live rollback is rejected; rebuild the ISO from a known-good stable-* tag.
+
+Exit codes:
+  0  All requested rollbacks completed or had no target.
+  1  Invalid input, missing state file, or a component failed.
+
+Examples:
+  redkit rollback nxc sqlmap
+  redkit rollback --state latest
+  redkit rollback --state latest nxc
+EOF
+}
+
+usage_doctor() {
+    cat <<'EOF'
+redkit doctor - run read-only health checks
+
+Syntax:
+  redkit doctor
+  redkit doctor -h
+
+Arguments and flags:
+  -h, --help  Show this help without running checks.
+
+Behavior and side effects:
+  Checks core command versions/help, deepce.sh, SecLists, rockyou.txt, the redkit
+  symlink, component presence and installed/pinned agreement. Prints PASS or FAIL
+  per check and a final summary. nxc is evaluated by its version output because
+  it may exit 1 without a protocol. No files, services, or packages are changed.
+  Doctor is supported in Live as a pre-deployment USB check.
+
+Exit codes:
+  0  Every check passed.
+  1  At least one check failed or an argument was invalid.
+
+Examples:
+  redkit doctor
+  redkit doctor && redkit freeze
+EOF
+}
+
+usage_snapshot() {
+    cat <<'EOF'
+redkit snapshot - save the current component state
+
+Syntax:
+  redkit snapshot
+  redkit snapshot -h
+
+Arguments and flags:
+  -h, --help  Show this help without creating a state file.
+
+Behavior and side effects:
+  Writes /var/lib/redkit/state-<timestamp>.txt with pipx versions, git commits,
+  VCS commits for git-backed pipx packages and the redkit repository commit.
+  Updates /var/lib/redkit/latest and retains only the latest 10 state files.
+  Does not change installed components or pins.txt.
+
+Exit codes:
+  0  State was saved.
+  1  Arguments were invalid or the state directory could not be written.
+
+Examples:
+  redkit snapshot
+  redkit rollback --state latest
+EOF
+}
+
+usage_status() {
+    cat <<'EOF'
+redkit -s - show system and component status
+
+Syntax:
+  redkit -s
+  redkit -s -h
+
+Arguments and flags:
+  -h, --help  Show this help without querying the system.
+
+Behavior and side effects:
+  Prints repository paths, active/login shells, tool directories, an
+  installed/pinned table with MISSING and MISMATCH markers, and UFW status.
+  UFW inspection may use sudo. This command is read-only and works in Live.
+
+Exit codes:
+  0  Status was displayed, including when mismatches are present.
+  1  Invalid arguments or a required status query failed.
+
+Examples:
+  redkit -s
+  redkit -s | less
+EOF
+}
+
+usage_tmux() {
+    cat <<'EOF'
+redkit -T - show the Tmux keymap
+
+Syntax:
+  redkit -T
+  redkit --tmux
+  redkit -T -h
+
+Arguments and flags:
+  -h, --help  Show this command help instead of the keymap.
+
+Behavior and side effects:
+  Prints custom and important built-in key bindings from the redkit Tmux setup.
+  The command is read-only and does not start, stop, or reload a Tmux server.
+  For the exact effective table of a running server, use tmux list-keys.
+
+Exit codes:
+  0  The keymap or help was displayed.
+  1  An unsupported argument was supplied.
+
+Examples:
+  redkit -T
+  redkit --tmux
+  tmux list-keys -T copy-mode-vi
 EOF
 }
 
@@ -366,17 +574,28 @@ case "${1:-}" in
         ;;
     -s|--status)
         shift
-        [ "$#" -eq 0 ] || { echo "Usage: redkit -s" >&2; exit 1; }
+        if [ "${1:-}" = -h ] || [ "${1:-}" = --help ]; then usage_status; exit 0; fi
+        [ "$#" -eq 0 ] || { echo "Unknown argument for -s: $1" >&2; echo "See redkit -s -h" >&2; exit 1; }
         show_status
         ;;
     -T|--tmux)
         shift
-        [ "$#" -eq 0 ] || { echo "Usage: redkit -T" >&2; exit 1; }
+        if [ "${1:-}" = -h ] || [ "${1:-}" = --help ]; then usage_tmux; exit 0; fi
+        [ "$#" -eq 0 ] || { echo "Unknown argument for -T: $1" >&2; echo "See redkit -T -h" >&2; exit 1; }
         show_tmux_bindings
         ;;
     -u|--update)
         shift
-        exec "$DIR/setup.sh" --yes "$@"
+        setup_args=()
+        while [ "$#" -gt 0 ]; do
+            case "$1" in
+                -h|--help) usage_update; exit 0 ;;
+                --profile=*|--yes|-v|--verbose) setup_args+=("$1") ;;
+                *) echo "Unknown argument for -u: $1" >&2; echo "See redkit -u -h" >&2; exit 1 ;;
+            esac
+            shift
+        done
+        exec "$DIR/setup.sh" --yes "${setup_args[@]}"
         ;;
     upgrade)
         shift
@@ -384,9 +603,10 @@ case "${1:-}" in
         components=()
         while [ "$#" -gt 0 ]; do
             case "$1" in
+                -h|--help) usage_upgrade; exit 0 ;;
                 --dry-run) dry_run=1 ;;
                 -v|--verbose) REDKIT_VERBOSE=1 ;;
-                --*) echo "Unknown flag for upgrade: $1" >&2; echo "See redkit upgrade -h" >&2; exit 1 ;;
+                -*) echo "Unknown flag for upgrade: $1" >&2; echo "See redkit upgrade -h" >&2; exit 1 ;;
                 *) components+=("$1") ;;
             esac
             shift
@@ -395,26 +615,47 @@ case "${1:-}" in
         ;;
     freeze)
         shift
-        freeze_components "$@"
+        components=()
+        while [ "$#" -gt 0 ]; do
+            case "$1" in
+                -h|--help) usage_freeze; exit 0 ;;
+                -*) echo "Unknown flag for freeze: $1" >&2; echo "See redkit freeze -h" >&2; exit 1 ;;
+                *) components+=("$1") ;;
+            esac
+            shift
+        done
+        freeze_components "${components[@]}"
         ;;
     rollback)
         shift
         state=""
-        if [ "${1:-}" = --state ]; then
-            [ "$#" -ge 2 ] || { echo "Usage: redkit rollback --state <file> [name...]" >&2; exit 1; }
-            state="$2"
-            shift 2
-        fi
-        rollback_components "$state" "$@"
+        components=()
+        while [ "$#" -gt 0 ]; do
+            case "$1" in
+                -h|--help) usage_rollback; exit 0 ;;
+                --state)
+                    [ "$#" -ge 2 ] || { echo "--state requires a file or latest" >&2; echo "See redkit rollback -h" >&2; exit 1; }
+                    state="$2"
+                    shift
+                    ;;
+                -v|--verbose) REDKIT_VERBOSE=1 ;;
+                -*) echo "Unknown flag for rollback: $1" >&2; echo "See redkit rollback -h" >&2; exit 1 ;;
+                *) components+=("$1") ;;
+            esac
+            shift
+        done
+        rollback_components "$state" "${components[@]}"
         ;;
     snapshot)
         shift
-        [ "$#" -eq 0 ] || { echo "Usage: redkit snapshot" >&2; exit 1; }
+        if [ "${1:-}" = -h ] || [ "${1:-}" = --help ]; then usage_snapshot; exit 0; fi
+        [ "$#" -eq 0 ] || { echo "Unknown argument for snapshot: $1" >&2; echo "See redkit snapshot -h" >&2; exit 1; }
         snapshot_create
         ;;
     doctor)
         shift
-        [ "$#" -eq 0 ] || { echo "Usage: redkit doctor" >&2; exit 1; }
+        if [ "${1:-}" = -h ] || [ "${1:-}" = --help ]; then usage_doctor; exit 0; fi
+        [ "$#" -eq 0 ] || { echo "Unknown argument for doctor: $1" >&2; echo "See redkit doctor -h" >&2; exit 1; }
         run_doctor
         ;;
     *)
