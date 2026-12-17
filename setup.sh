@@ -57,7 +57,7 @@ detect_profile() {
 }
 
 is_live() {
-    [ -d /run/live ] || grep -qs 'boot=live' /proc/cmdline
+    [ "${REDKIT_FORCE_LIVE:-0}" = 1 ] || [ -d /run/live ] || grep -qs 'boot=live' /proc/cmdline
 }
 
 if [ -z "$PROFILE" ]; then
@@ -73,7 +73,7 @@ case "$PROFILE" in
     container|vm|wsl|hardware) ;;
     *) echo "Invalid profile: $PROFILE" >&2; exit 1 ;;
 esac
-if [ "$UPGRADE" -eq 1 ] && { [ "$PROFILE" = container ] && is_live; }; then
+if [ "$UPGRADE" -eq 1 ] && is_live; then
     echo "Live is frozen. Rebuild the ISO from pinned versions instead." >&2
     exit 1
 fi
@@ -91,6 +91,9 @@ if [ "$(id -u)" -ne 0 ]; then
     command -v sudo >/dev/null || { echo "Root or sudo required" >&2; exit 1; }
 fi
 validate_pins
+if [ "$UPGRADE" -eq 1 ]; then
+    snapshot_create
+fi
 
 # Fresh netinst ships "main" only; some packages (e.g. nikto) live in non-free.
 echo ">>> Ensuring APT components: main contrib non-free non-free-firmware"

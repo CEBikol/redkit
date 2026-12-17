@@ -17,8 +17,10 @@ packages.vm.txt         добавка для VM (openssh-server, network-manage
 packages.hardware.txt   добавка для железа (firmware, network-manager)
 pipx-tools.txt          Python-инструменты, каждый в своём venv
 git-tools.txt           проекты из git (клон + venv/wrapper по типу)
-setup.sh                установка всего выше, автоопределение среды
-redkit.sh               команда redkit: справка, read-only статус, обновление
+pins.txt                ручная фиксация версий pipx и git-компонентов
+setup.sh                установка недостающего и применение пинов
+redkit.sh               команда redkit: справка, версии, статус, снапшоты
+redkit-lib.sh           общие операции с компонентами и состоянием
 hardening.sh            установка пакетов защиты без применения настроек
 Dockerfile              контейнерный вариант (тот же setup.sh)
 dotfiles/               .zshrc, .tmux.conf, .vimrc
@@ -31,7 +33,7 @@ TOOLS.txt               этот файл
 
 VM / WSL / железо (свежая минимальная Debian):
 
-    git clone <url-репозитория> redkit && cd redkit
+    git clone https://github.com/CEBikol/redkit.git redkit && cd redkit
     ./setup.sh                  # среда определяется сама, спросит подтверждение
     ./setup.sh --yes            # без вопросов
     ./setup.sh --profile=vm     # принудительно: container | vm | wsl | hardware
@@ -44,9 +46,9 @@ VM / WSL / железо (свежая минимальная Debian):
     # для L2-инструментов (arp-scan, Responder, mitm6):
     docker run -it --rm --network host --cap-add NET_RAW --cap-add NET_ADMIN pentest-kit
 
-Скрипт идемпотентен: повторный запуск доустанавливает недостающее
-и обновляет git-клоны, уже установленное не ломает. После успешного
-запуска выводится краткий отчёт об изменениях.
+Скрипт идемпотентен: повторный запуск доустанавливает недостающее,
+применяет пины и не обновляет существующие незапиненные компоненты.
+После успешного запуска выводится краткий отчёт об изменениях.
 
 ------------------------------------------------------------
 Команда redkit
@@ -55,10 +57,20 @@ VM / WSL / железо (свежая минимальная Debian):
 setup.sh устанавливает /usr/local/bin/redkit как ссылку на redkit.sh.
 Команда доступна в Bash и Zsh; отдельный alias не требуется.
 
-    redkit -h                 английская справка и штатные команды
-    redkit -s                 read-only состояние среды и UFW
+    redkit -h                 общая английская ASCII-справка
+    redkit -s                 installed/pinned, состояние среды и UFW
     redkit -T                 пользовательские и встроенные бинды Tmux
-    redkit -u [--profile=vm]  повторно запустить setup.sh --yes
+    redkit -u [--profile=vm]  install-missing и применение пинов
+    redkit upgrade [--dry-run] [-v] [имя...]
+                              снапшот и upgrade только незапиненных
+    redkit freeze [имя...]    записать текущие версии в pins.txt
+    redkit rollback [--state latest] [имя...]
+                              откат по pins.txt или снапшоту
+    redkit snapshot           вручную сохранить состояние компонентов
+    redkit doctor             read-only проверки PASS/FAIL
+
+Подробная справка по каждой команде: redkit <команда> -h. Для коротких
+команд: redkit -u -h, redkit -s -h, redkit -T -h.
 
 redkit не меняет правила UFW, не включает службы и не запускает hardening.
 Временный lab-доступ настраивается напрямую штатными командами:
@@ -75,8 +87,73 @@ hardening.sh только устанавливает пакеты ufw, fail2ban 
 Правила UFW, службы и автоматические обновления настраиваются вручную.
 
 Если CLI ещё не установлен, первый переход на существующей системе
-выполняется через ./setup.sh --yes. Дальнейшие обновления: redkit -u.
-После обновления выполнить exec zsh или перелогиниться.
+выполняется через ./setup.sh --yes. Доустановка без обновлений: redkit -u.
+Осознанное обновление: redkit upgrade. После обновления конфигурации
+выполнить exec zsh или перелогиниться.
+
+------------------------------------------------------------
+Версии, обновления, откат
+------------------------------------------------------------
+
+pins.txt хранится в корне репозитория и коммитится в git. Ручная правка
+файла — основной сценарий фиксации. Формат:
+
+    pipx:impacket=0.12.0       точная версия PyPI
+    pipx:mitmproxy=10.4.2
+    git:responder=1a2b3c4d     тег или полный/короткий коммит
+    git:netexec=v1.4.0         git-источник pipx-компонента
+
+APT-пакеты не пинуются и не откатываются. Неизвестное имя в pins.txt даёт
+предупреждение. Компонент с пином никогда не обновляется автоматически.
+
+Два разных режима:
+
+    redkit -u                 install-missing; существующее не обновляется
+    ./setup.sh --yes          то же действие до установки CLI
+    redkit upgrade            снапшот + upgrade только незапиненных
+
+Если установленная версия отличается от пина, install-missing приводит её
+к pins.txt. Это фиксация состояния, а не автоматическое обновление.
+
+Текущие версии сохраняются вручную:
+
+    redkit freeze             все установленные компоненты
+    redkit freeze nxc sqlmap  только указанные
+
+Полный freeze переписывает pins.txt и создаёт pins.txt.bak. Частичный freeze
+сохраняет комментарии, пустые строки и остальные записи. Для git-клонов и
+git-backed pipx записываются коммиты, для обычных pipx — точные версии.
+
+Снапшоты состояния хранятся в /var/lib/redkit/state-<timestamp>.txt.
+Симлинк latest указывает на последний, хранятся последние 10. Снапшот
+создаётся автоматически перед upgrade или вручную:
+
+    redkit snapshot
+
+Откат только выбранных компонентов:
+
+    redkit rollback nxc sqlmap
+    redkit rollback --state latest
+    redkit rollback --state latest nxc
+
+rollback по снапшоту предлагает freeze восстановленных версий. После частичного
+отката рекомендуется redkit freeze <имя>, чтобы следующий upgrade их не трогал.
+План без снапшота и изменений:
+
+    redkit upgrade --dry-run
+    redkit upgrade --dry-run nxc sqlmap
+
+Проверка после операций:
+
+    redkit doctor             PASS/FAIL, exit 1 при любом FAIL
+    redkit -s                 installed vs pinned и MISMATCH
+
+Подробный вывод pip/git: добавить -v к upgrade или rollback. По умолчанию
+выводится короткая таблица component | installed | pinned/target | action.
+
+Ритуал стабильного обновления: снапшот VM -> redkit upgrade -> redkit doctor
+-> при проблемах redkit rollback --state latest -> после успеха redkit freeze
+-> коммит pins.txt. Для выпуска стабильной Live используется тег stable-*.
 
 ------------------------------------------------------------
 Tmux
@@ -322,7 +399,17 @@ Live ISO
 
 Ниша: загрузка на произвольном железе в физическом сегменте сети
 (arp-scan/Responder/mitm6 без NAT-танцев), диск машины не трогается.
-setup.sh не изменяется: chroot-хук вызывает его с профилем container.
+setup.sh не изменяется: chroot-хук вызывает его с профилем container
+и применяет pins.txt. Для воспроизводимого ISO сначала выполняется freeze,
+pins.txt коммитится и помечается тегом stable-*.
+
+Live — замороженный артефакт. redkit upgrade и redkit rollback в загруженной
+Live отклоняются: обновление выполняется пересборкой ISO на другой машине,
+а не изменением persistence. redkit doctor, redkit -s и вся справка работают.
+
+Стабильный цикл: на VM upgrade -> doctor -> freeze -> commit pins.txt ->
+git tag stable-* -> build-live.sh -> новая флешка. Откат Live — пересборка
+известного тега stable-*, а не изменение компонентов на самой флешке.
 
 Сборка (на Debian-машине, root, ~10 ГБ места):
 
@@ -360,9 +447,13 @@ PERSISTENCE ОБЯЗАТЕЛЕН (иначе лут, отчёты и pass-хра
 Обновление
 ------------------------------------------------------------
 
-    sudo apt update && sudo apt upgrade
-    sudo env PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx upgrade-all
-    redkit -u           # git-проекты + новые пакеты из списков + CLI/dotfiles
+    redkit -u                 только недостающее и применение пинов
+    redkit upgrade --dry-run  план без изменений
+    redkit upgrade            снапшот + upgrade незапиненных
+    redkit doctor             проверка результата
+
+APT обновляется отдельно и осознанно: sudo apt update && sudo apt upgrade.
+pipx upgrade-all не используется в управляемом цикле, потому что обходит pins.
 
 ------------------------------------------------------------
 Как пополнять набор

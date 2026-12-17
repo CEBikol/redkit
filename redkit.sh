@@ -12,6 +12,10 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 source "$DIR/redkit-lib.sh"
 
+is_live() {
+    [ "${REDKIT_FORCE_LIVE:-0}" = 1 ] || [ -d /run/live ] || grep -qs 'boot=live' /proc/cmdline
+}
+
 usage() {
     cat <<EOF
 redkit - console toolkit help and maintenance
@@ -377,7 +381,9 @@ upgrade_components() {
         return
     fi
 
-    snapshot_create
+    if [ "$#" -gt 0 ]; then
+        snapshot_create
+    fi
     if [ "$#" -eq 0 ]; then
         if [ "$REDKIT_VERBOSE" = 1 ]; then
             exec "$DIR/setup.sh" --yes --upgrade --verbose
@@ -611,6 +617,11 @@ case "${1:-}" in
             esac
             shift
         done
+        if is_live; then
+            echo "Live is frozen: rebuild the ISO from pinned versions on another machine." >&2
+            echo "Inside Live, use redkit doctor and redkit -s; do not upgrade components." >&2
+            exit 1
+        fi
         upgrade_components "$dry_run" "${components[@]}"
         ;;
     freeze)
@@ -644,6 +655,11 @@ case "${1:-}" in
             esac
             shift
         done
+        if is_live; then
+            echo "Live rollback is disabled: rebuild the ISO from a known-good stable-* tag." >&2
+            echo "Do not create a non-reproducible persistence layer by changing components." >&2
+            exit 1
+        fi
         rollback_components "$state" "${components[@]}"
         ;;
     snapshot)
