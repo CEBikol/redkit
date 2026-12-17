@@ -60,6 +60,7 @@ ldap-utils
 krb5-user
 ruby
 ruby-dev
+libreadline-dev
 
 # --- Веб ---
 ffuf

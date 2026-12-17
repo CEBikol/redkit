@@ -79,6 +79,7 @@ git-клоны, уже установленное не ломает.
 | netexec (pipx, git) → `nxc` | проверки доступов, выполнение команд, SMB/WinRM/LDAP массово |
 | evil-winrm (gem) | интерактивный PowerShell-шелл по WinRM, upload/download |
 | ruby + ruby-dev | runtime и заголовки для сборки зависимостей evil-winrm |
+| libreadline-dev | заголовки Readline для сборки readline-ext |
 | impacket (pipx) | secretsdump, GetUserSPNs, psexec/wmiexec и др. |
 | certipy-ad (pipx) | аудит AD CS |
 | bloodhound-ce (pipx) | коллектор BloodHound CE (граф строится на хосте) |
