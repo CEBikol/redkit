@@ -21,7 +21,8 @@ Usage:
   redkit -s                 Show environment and UFW status (read-only)
   redkit -T                 Show configured and built-in Tmux key bindings
   redkit -u                 Install missing components and enforce pins
-  redkit upgrade            Snapshot state and upgrade unpinned components
+  redkit upgrade [--dry-run] [name...]
+                            Snapshot state and upgrade unpinned components
   redkit freeze [name...]   Pin current component versions
   redkit rollback [name...] Restore versions from pins.txt
   redkit snapshot           Save the current component state
@@ -94,6 +95,99 @@ Safety:
   Use redkit only for systems and labs you are authorized to test.
   Use the standard system tools directly so their effects remain explicit.
 EOF
+}
+
+latest_component_target() {
+    local component="$1" kind="${component%%:*}" name="${component#*:}" spec url
+    if [ "$kind" = pipx ]; then
+        spec="$(pipx_spec "$name")"
+        if [[ "$spec" == git+* ]]; then
+            url="${spec#git+}"
+        else
+            python3 - "$name" <<'PY'
+import json
+import urllib.request
+import sys
+
+with urllib.request.urlopen(f"https://pypi.org/pypi/{sys.argv[1]}/json", timeout=30) as response:
+    print(json.load(response)["info"]["version"])
+PY
+            return
+        fi
+    else
+        url="$(git_entry "$name")"
+        url="${url%%|*}"
+    fi
+    git ls-remote "$url" HEAD | while read -r commit _; do printf '%s\n' "$commit"; done
+}
+
+dry_run_upgrade() {
+    local component installed pin target current action
+    local failed=0
+    local -a components=("$@")
+    printf '%-22s | %-20s | %-20s | %s\n' "Component" "Installed" "Target" "Plan"
+    for component in "${components[@]}"; do
+        installed="$(component_installed_version "$component" 2>/dev/null || true)"
+        pin="$(component_pin_value "$component" 2>/dev/null || true)"
+        target="${pin:-$(latest_component_target "$component" 2>/dev/null || echo unknown)}"
+        current="$installed"
+        if [ "${component%%:*}" = pipx ] && [[ "$(pipx_spec "${component#*:}")" == git+* ]] && [ -n "$installed" ]; then
+            current="$(pipx_git_commit "${component#*:}")"
+        fi
+        if [ "$target" = unknown ] || [ -z "$target" ]; then
+            action=failed
+            failed=$((failed + 1))
+        elif [ -z "$installed" ]; then
+            action=install
+        elif [ -n "$pin" ]; then
+            if component_matches_pin "$component"; then action=skipped; else action="enforce pin"; fi
+        elif [ "$current" = "$target" ]; then
+            action=skipped
+        else
+            action=upgrade
+        fi
+        print_component_result "$component" "${installed:-missing}" "$target" "$action"
+    done
+    echo "Dry run only: no snapshot, package, repository, or file was changed."
+    [ "$failed" -eq 0 ]
+}
+
+upgrade_components() {
+    local dry_run="$1"
+    shift
+    local component failed=0 changed=0
+    local -a components=()
+    if [ "$#" -eq 0 ]; then
+        mapfile -t components < <(component_list)
+    else
+        for component in "$@"; do
+            components+=("$(component_resolve "$component")") || return 1
+        done
+    fi
+    if [ "$dry_run" -eq 1 ]; then
+        dry_run_upgrade "${components[@]}"
+        return
+    fi
+
+    snapshot_create
+    if [ "$#" -eq 0 ]; then
+        if [ "$REDKIT_VERBOSE" = 1 ]; then
+            exec "$DIR/setup.sh" --yes --upgrade --verbose
+        else
+            exec "$DIR/setup.sh" --yes --upgrade
+        fi
+    fi
+
+    printf '%-22s | %-20s | %-20s | %s\n' "Component" "Installed" "Pinned/target" "Action"
+    for component in "${components[@]}"; do
+        if component_apply upgrade "$component"; then
+            [ "$COMPONENT_ACTION" != skipped ] && changed=$((changed + 1))
+        else
+            failed=$((failed + 1))
+        fi
+    done
+    echo "Upgrade complete: $changed changed, $failed failed."
+    [ "$failed" -eq 0 ]
 }
 
 doctor_result() {
@@ -286,8 +380,18 @@ case "${1:-}" in
         ;;
     upgrade)
         shift
-        snapshot_create
-        exec "$DIR/setup.sh" --yes --upgrade "$@"
+        dry_run=0
+        components=()
+        while [ "$#" -gt 0 ]; do
+            case "$1" in
+                --dry-run) dry_run=1 ;;
+                -v|--verbose) REDKIT_VERBOSE=1 ;;
+                --*) echo "Unknown flag for upgrade: $1" >&2; echo "See redkit upgrade -h" >&2; exit 1 ;;
+                *) components+=("$1") ;;
+            esac
+            shift
+        done
+        upgrade_components "$dry_run" "${components[@]}"
         ;;
     freeze)
         shift
