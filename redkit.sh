@@ -18,6 +18,7 @@ redkit — console toolkit help and maintenance
 Usage:
   redkit -h                 Show this help and the main recommendations
   redkit -s                 Show environment and UFW status (read-only)
+  redkit -T                 Show configured and built-in Tmux key bindings
   redkit -u [setup options] Update the installed toolkit (setup.sh --yes)
 
 Paths:
@@ -88,6 +89,59 @@ Safety:
 EOF
 }
 
+show_tmux_bindings() {
+    cat <<EOF
+Tmux key bindings
+Configuration: $DIR/dotfiles/.tmux.conf
+
+Modifier model:
+  Ctrl+b                  Tmux prefix (built-in default)
+  Alt                     WM-style modifier for direct bindings
+
+Custom pane navigation:
+  Alt+h / Alt+j / Alt+k / Alt+l
+                          Focus left / down / up / right without the prefix
+  Ctrl+b h/j/k/l          Same navigation with the prefix
+  Alt+Shift+h/j/k/l       Resize the pane by five cells
+  Alt+z                   Toggle pane zoom
+
+Custom splits and windows:
+  Ctrl+b v                Vertical split, preserving the current directory
+  Ctrl+b s                Horizontal split, preserving the current directory
+  Ctrl+b | / Ctrl+b -     Alternative vertical / horizontal splits
+  Alt+t / Alt+Enter         New window in the current directory
+  Alt+q                     Close the current window after confirmation
+  Alt+1 ... Alt+9         Select window 1 ... 9
+  Shift+Left / Right      Previous / next window
+
+Custom configuration and copy mode:
+  Alt+r / Ctrl+b r          Reload ~/.tmux.conf without restarting Tmux
+  Ctrl+b [                Enter copy mode (built-in)
+  v                       Begin selection in copy-mode-vi
+  Ctrl+v                  Toggle rectangle selection in copy-mode-vi
+  y                       Copy the selection and leave copy mode
+  q                       Leave copy mode (built-in)
+
+Useful built-in bindings retained:
+  Ctrl+b % / Ctrl+b "     Vertical / horizontal split
+  Ctrl+b arrow keys       Focus a pane
+  Ctrl+b z                Toggle pane zoom
+  Ctrl+b c                New window
+  Ctrl+b n / Ctrl+b p     Next / previous window
+  Ctrl+b x                Close a pane after confirmation
+  Ctrl+b d                Detach from the session
+  Ctrl+b ]                Paste the Tmux buffer
+  Ctrl+b ?                List built-in and custom bindings
+
+Mouse scrolling is enabled. Outside copy mode, the wheel scrolls the pane
+history; in copy mode, the Vim-style bindings above apply.
+
+Inspect the effective tables of a running Tmux server:
+  tmux list-keys
+  tmux list-keys -T copy-mode-vi
+EOF
+}
+
 show_status() {
     echo "redkit status"
     echo "  Repository:   $DIR"
@@ -116,6 +170,11 @@ case "${1:-}" in
         shift
         [ "$#" -eq 0 ] || { echo "Usage: redkit -s" >&2; exit 1; }
         show_status
+        ;;
+    -T|--tmux)
+        shift
+        [ "$#" -eq 0 ] || { echo "Usage: redkit -T" >&2; exit 1; }
+        show_tmux_bindings
         ;;
     -u|--update)
         shift
