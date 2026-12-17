@@ -10,7 +10,7 @@ netexec|git+https://github.com/Pennyw0rth/NetExec  # nxc, nxcdb — SMB/WinRM/LD
 impacket         # secretsdump.py, GetUserSPNs.py, psexec.py, wmiexec.py и др.
 certipy-ad       # certipy — аудит AD CS
 ldapdomaindump   # выгрузка LDAP в читаемые файлы
-enum4linux-ng    # быстрое перечисление SMB/RPC
+enum4linux-ng|git+https://github.com/cddmp/enum4linux-ng.git  # быстрое перечисление SMB/RPC
 mitm6            # DHCPv6-атаки в AD-сетях
 bloodhound-ce    # bloodhound-ce-python — коллектор для BloodHound CE
 sshuttle         # VPN через обычный SSH-доступ (pivot)

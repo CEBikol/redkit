@@ -53,6 +53,7 @@ git-клоны, уже установленное не ломает.
 | jq | разбор JSON (вывод nxc, BloodHound и т.д.) |
 | git, curl, wget, rsync, unzip, p7zip | база |
 | file, psmisc, man-db, command-not-found | мелочи минимальной системы |
+| build-essential, python3-dev | сборка Python-зависимостей (NetExec/netifaces) |
 | pandoc | отчёты из markdown |
 
 ## Состав: сетевая база
@@ -81,7 +82,7 @@ git-клоны, уже установленное не ломает.
 | certipy-ad (pipx) | аудит AD CS |
 | bloodhound-ce (pipx) | коллектор BloodHound CE (граф строится на хосте) |
 | ldapdomaindump (pipx) | выгрузка LDAP в читаемые файлы |
-| enum4linux-ng (pipx) | быстрое SMB/RPC-перечисление |
+| enum4linux-ng (pipx, git) | быстрое SMB/RPC-перечисление |
 | smbclient, ldap-utils, krb5-user | ручная работа с SMB/LDAP/Kerberos |
 | responder (git) | LLMNR/NBT-NS-отравление |
 | mitm6 (pipx) | DHCPv6-атаки |
