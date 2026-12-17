@@ -190,7 +190,7 @@ pass + pass-otp + gnupg — менеджер паролей: GPG, git, TOTP.
     pass init "<gpg-id>"
     pass git init
 
-Помни: pass шифрует содержимое записей, но имена записей — это имена
+Важно: pass шифрует содержимое записей, но имена записей — это имена
 файлов, видны в дереве каталогов.
 
 ------------------------------------------------------------
@@ -237,8 +237,6 @@ White box (есть админский доступ к хосту) — выпо�
   - Kubernetes (второй эшелон, добавить под проект):
     kube-bench (CIS), kube-hunter (сетевая разведка)
 
-Виртуальные свитчи изнутри гостя полноценно не оценить: конфигурация
-OVS/vSwitch недоступна, доступны только косвенные проверки выше.
 
 ------------------------------------------------------------
 Сеть через NetworkManager (VM)
@@ -251,8 +249,6 @@ OVS/vSwitch недоступна, доступны только косвенны
     sudo sed -i 's/managed=false/managed=true/' /etc/NetworkManager/NetworkManager.conf
     sudo sed -i 's/^\(auto\|allow-hotplug\|iface\)/# \1/' /etc/network/interfaces
     sudo systemctl restart NetworkManager
-
-Дальше вся сеть без правки файлов — nmtui (TUI) или nmcli:
 
     nmcli device status
     nmcli device wifi list && nmcli device wifi connect "SSID" password "пароль"
@@ -319,11 +315,6 @@ Live     Объект клиента: любое железо, физическ�
          трогается. Обновление = пересборка. Persistence обязателен.
 Hardware Постоянная консольная машина / Raspberry Pi (drop box).
          На Pi возможны правки firmware-пакетов.
-
-Типовой рабочий день: tmux -> nmap -> перечисление -> доступ
-(nxc/evil-winrm/SSH) -> лут в файлы -> rsync на хост -> разбор
-(BloodHound CE, Wireshark, Obsidian) -> отчёт на хосте.
-Принцип: среда собирает, хост разбирает.
 
 ------------------------------------------------------------
 Live ISO
