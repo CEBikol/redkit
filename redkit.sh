@@ -10,6 +10,7 @@ SUDO=""
 if [ "$(id -u)" -ne 0 ]; then
     SUDO="sudo"
 fi
+source "$DIR/redkit-lib.sh"
 
 usage() {
     cat <<EOF
@@ -20,7 +21,10 @@ Usage:
   redkit -s                 Show environment and UFW status (read-only)
   redkit -T                 Show configured and built-in Tmux key bindings
   redkit -u                 Install missing components and enforce pins
-  redkit upgrade            Upgrade unpinned components
+  redkit upgrade            Snapshot state and upgrade unpinned components
+  redkit freeze [name...]   Pin current component versions
+  redkit rollback [name...] Restore versions from pins.txt
+  redkit snapshot           Save the current component state
   redkit -u [setup options] Install missing components (setup.sh --yes)
 
 Paths:
@@ -184,7 +188,27 @@ case "${1:-}" in
         ;;
     upgrade)
         shift
+        snapshot_create
         exec "$DIR/setup.sh" --yes --upgrade "$@"
+        ;;
+    freeze)
+        shift
+        freeze_components "$@"
+        ;;
+    rollback)
+        shift
+        state=""
+        if [ "${1:-}" = --state ]; then
+            [ "$#" -ge 2 ] || { echo "Usage: redkit rollback --state <file> [name...]" >&2; exit 1; }
+            state="$2"
+            shift 2
+        fi
+        rollback_components "$state" "$@"
+        ;;
+    snapshot)
+        shift
+        [ "$#" -eq 0 ] || { echo "Usage: redkit snapshot" >&2; exit 1; }
+        snapshot_create
         ;;
     *)
         echo "Unknown option: $1" >&2
