@@ -13,6 +13,15 @@ WORDLISTS_DIR=/opt/pentest-tools/wordlists
 export PIPX_HOME=/opt/pipx
 export PIPX_BIN_DIR=/usr/local/bin
 
+APT_NEW=0
+APT_PRESENT=0
+PIPX_INSTALLED=0
+PIPX_PRESENT=0
+GIT_CLONED=0
+GIT_UPDATED=0
+GIT_PRESENT=0
+GIT_FAILED=0
+
 PROFILE=""
 ASSUME_YES=0
 for arg in "$@"; do
@@ -90,6 +99,13 @@ case "$PROFILE" in
     vm)       mapfile -t EXTRA < <(grep -hE '^[a-zA-Z0-9]' "$DIR/packages.vm.txt"); PKGS+=("${EXTRA[@]}") ;;
     hardware) mapfile -t EXTRA < <(grep -hE '^[a-zA-Z0-9]' "$DIR/packages.hardware.txt"); PKGS+=("${EXTRA[@]}") ;;
 esac
+for pkg in "${PKGS[@]}"; do
+    if dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q '^install ok installed$'; then
+        APT_PRESENT=$((APT_PRESENT + 1))
+    else
+        APT_NEW=$((APT_NEW + 1))
+    fi
+done
 DEBIAN_FRONTEND=noninteractive $SUDO apt install -y --no-install-recommends "${PKGS[@]}"
 
 # Add the invoking user to the wireshark group (tshark/dumpcap without sudo).
@@ -113,26 +129,42 @@ while IFS= read -r line; do
     fi
     if $SUDO env PIPX_HOME="$PIPX_HOME" PIPX_BIN_DIR="$PIPX_BIN_DIR" \
             pipx list --short 2>/dev/null | grep -q "^${pkg} "; then
+        PIPX_PRESENT=$((PIPX_PRESENT + 1))
         echo "    $pkg — already installed"
     else
         $SUDO env PIPX_HOME="$PIPX_HOME" PIPX_BIN_DIR="$PIPX_BIN_DIR" \
             pipx install "$spec"
+        PIPX_INSTALLED=$((PIPX_INSTALLED + 1))
     fi
 done < <(grep -E '^[a-zA-Z0-9]' "$DIR/pipx-tools.txt")
 
 echo ">>> evil-winrm"
+GEM_STATUS="already installed"
 if ! gem list -i evil-winrm >/dev/null 2>&1; then
     $SUDO gem install evil-winrm
+    GEM_STATUS="installed"
 fi
 
 echo ">>> Installing git projects into $TOOLS_DIR"
 $SUDO mkdir -p "$TOOLS_DIR" "$WORDLISTS_DIR"
 
 clone_or_pull() {
+    local before after
     if [ -d "$2/.git" ]; then
-        $SUDO git -C "$2" pull --ff-only || true
+        before="$($SUDO git -C "$2" rev-parse HEAD 2>/dev/null || true)"
+        if $SUDO git -C "$2" pull --ff-only; then
+            after="$($SUDO git -C "$2" rev-parse HEAD 2>/dev/null || true)"
+            if [ "$before" != "$after" ]; then
+                GIT_UPDATED=$((GIT_UPDATED + 1))
+            else
+                GIT_PRESENT=$((GIT_PRESENT + 1))
+            fi
+        else
+            GIT_FAILED=$((GIT_FAILED + 1))
+        fi
     else
         $SUDO git clone --depth 1 "$1" "$2"
+        GIT_CLONED=$((GIT_CLONED + 1))
     fi
 }
 
@@ -163,17 +195,35 @@ while IFS='|' read -r name url kind entry; do
     esac
 done < "$DIR/git-tools.txt"
 
+ROCKYOU_STATUS="already present"
 if [ ! -f "$WORDLISTS_DIR/rockyou.txt" ]; then
     echo ">>> Downloading rockyou.txt (~133 MB)"
-    $SUDO curl -fL --retry 2 -o "$WORDLISTS_DIR/rockyou.txt" \
-        https://github.com/brannondorsey/naive-hashcat/releases/download/data/rockyou.txt \
-        || echo "    Failed to download rockyou, can retry later"
+    if $SUDO curl -fL --retry 2 -o "$WORDLISTS_DIR/rockyou.txt" \
+            https://github.com/brannondorsey/naive-hashcat/releases/download/data/rockyou.txt; then
+        ROCKYOU_STATUS="downloaded"
+    else
+        ROCKYOU_STATUS="download failed"
+        echo "    Failed to download rockyou, can retry later"
+    fi
 fi
 
 TARGET_HOME="$(getent passwd "$TARGET_USER" | cut -d: -f6)"
+REDKIT_BIN=/usr/local/bin/redkit
+CLI_STATUS="already configured"
+echo ">>> redkit CLI"
+if [ "$(readlink "$REDKIT_BIN" 2>/dev/null || true)" != "$DIR/redkit.sh" ]; then
+    $SUDO ln -sf "$DIR/redkit.sh" "$REDKIT_BIN"
+    CLI_STATUS="installed or refreshed"
+fi
+
 echo ">>> Dotfiles for $TARGET_USER"
+DOTFILES_CHANGED=0
 for f in .zshrc .tmux.conf .vimrc; do
+    if [ "$(readlink "$TARGET_HOME/$f" 2>/dev/null || true)" = "$DIR/dotfiles/$f" ]; then
+        continue
+    fi
     ln -sf "$DIR/dotfiles/$f" "$TARGET_HOME/$f"
+    DOTFILES_CHANGED=$((DOTFILES_CHANGED + 1))
 done
 
 case "$PROFILE" in
@@ -182,20 +232,37 @@ case "$PROFILE" in
     wsl)      echo ">>> Reminder: .wslconfig on the Windows side — see TOOLS.txt" ;;
 esac
 
-if [ "$PROFILE" != container ] && [ "$(getent passwd "$TARGET_USER" | cut -d: -f7)" != /usr/bin/zsh ]; then
-    $SUDO chsh -s /usr/bin/zsh "$TARGET_USER"
+SHELL_STATUS="not changed (container profile)"
+if [ "$PROFILE" != container ]; then
+    current_shell="$(getent passwd "$TARGET_USER" | cut -d: -f7)"
+    if [ "$current_shell" != /usr/bin/zsh ]; then
+        $SUDO chsh -s /usr/bin/zsh "$TARGET_USER"
+        SHELL_STATUS="set to /usr/bin/zsh (re-login required)"
+    else
+        SHELL_STATUS="already /usr/bin/zsh"
+    fi
 fi
 
 cat <<EOF
 
->>> Done.
+>>> Change summary
     Profile:        $PROFILE
+    APT packages:   $APT_NEW newly requested; $APT_PRESENT already present
+    pipx tools:     $PIPX_INSTALLED installed; $PIPX_PRESENT already present
+    evil-winrm:     $GEM_STATUS
+    Git projects:   $GIT_CLONED cloned; $GIT_UPDATED updated; $GIT_PRESENT unchanged; $GIT_FAILED failed
+    rockyou.txt:    $ROCKYOU_STATUS
+    redkit CLI:     $CLI_STATUS ($REDKIT_BIN)
+    Dotfiles:       $DOTFILES_CHANGED installed or refreshed; $((3 - DOTFILES_CHANGED)) already configured
+    Login shell:    $SHELL_STATUS
+
     Python tools:   $PIPX_HOME (binaries in $PIPX_BIN_DIR)
     Git projects:   $TOOLS_DIR
     Wordlists:      $TOOLS_DIR/seclists, $WORDLISTS_DIR/rockyou.txt
     Documentation:  $DIR/TOOLS.txt
 
-    Next: re-login (or run zsh), then initialize pass:
+    Next: run redkit -h for commands and recommendations.
+    Re-login (or run exec zsh), then initialize pass:
       gpg --full-generate-key
       pass init "<your-gpg-id>"
 EOF

@@ -14,6 +14,7 @@
 | `pipx-tools.txt` | Python-инструменты, каждый в своём venv |
 | `git-tools.txt` | проекты из git (клон + venv/wrapper по типу) |
 | `setup.sh` | установка всего выше, автоопределение среды |
+| `redkit.sh` | команда `redkit`: справка, lab-доступ, статус, обновление |
 | `Dockerfile` | контейнерный вариант (тот же setup.sh) |
 | `dotfiles/` | .zshrc, .tmux.conf, .vimrc |
 
@@ -34,7 +35,27 @@ docker run -it --rm --network host --cap-add NET_RAW --cap-add NET_ADMIN pentest
 ```
 
 Скрипт идемпотентен: повторный запуск доустановит недостающее и обновит
-git-клоны, уже установленное не ломает.
+git-клоны, уже установленное не ломает. После успешного запуска выводится
+краткий отчёт об изменениях.
+
+## Команда redkit
+
+`setup.sh` устанавливает `/usr/local/bin/redkit` как ссылку на `redkit.sh`;
+отдельный alias не требуется.
+
+| Команда | Назначение |
+|---|---|
+| `redkit -h` | справка и основные рекомендации на английском |
+| `redkit -o [CIDR]` | открыть входящий доступ из lab-сети через UFW |
+| `redkit -c [CIDR]` | закрыть ранее открытый доступ |
+| `redkit -s` | показать среду, пути, shell и UFW status |
+| `redkit -u [--profile=vm]` | повторно запустить `setup.sh --yes` |
+| `redkit -H` | запустить `hardening.sh` |
+
+Без CIDR используется `LAB_NET` (по умолчанию `192.168.56.0/24`).
+`redkit -o/-c` заменяют прежние `lab-open/lab-close`. Если CLI ещё не
+установлен, первый переход выполняется через `./setup.sh --yes`. Для
+дальнейших обновлений: `redkit -u`, затем `exec zsh` или повторный вход.
 
 ## Состав: база и комфорт терминала
 
@@ -127,8 +148,8 @@ sudo apt update && sudo apt upgrade
 # весь Python-инструментарий одной командой
 sudo env PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx upgrade-all
 
-# git-проекты и добавление новых пакетов из списков
-./setup.sh --yes
+# git-проекты, новые пакеты из списков, CLI и dotfiles
+redkit -u
 ```
 
 ## Как пополнять набор

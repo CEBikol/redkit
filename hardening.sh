@@ -17,7 +17,7 @@
 #   - No sysctl hardening (forwarding, namespaces) — breaks pivot/containers
 #
 # Temporarily open the lab segment for Responder/reverse shells:
-#   lab-open [CIDR] / lab-close [CIDR]  (functions in .zshrc)
+#   redkit -o [CIDR] / redkit -c [CIDR]  (installed by setup.sh)
 # ============================================
 set -euo pipefail
 
@@ -97,7 +97,8 @@ SSH key-only auth — manual, in this order:
   3. Only then: PasswordAuthentication no, PermitRootLogin no in /etc/ssh/sshd_config
 
 During Responder / reverse-shell / mitm6, open the lab segment:
-  lab-open            # allow inbound from \$LAB_NET (default 192.168.56.0/24)
-  lab-open 10.0.0.0/24
-  lab-close           # close it again
+  redkit -o            # allow inbound from \$LAB_NET (default 192.168.56.0/24)
+  redkit -o 10.0.0.0/24
+  redkit -c 10.0.0.0/24
+  redkit -s            # check UFW status
 EOF
