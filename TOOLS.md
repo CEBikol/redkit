@@ -75,7 +75,7 @@ git-клоны, уже установленное не ломает.
 
 | Инструмент | Зачем |
 |---|---|
-| netexec (pipx) → `nxc` | проверки доступов, выполнение команд, SMB/WinRM/LDAP массово |
+| netexec (pipx, git) → `nxc` | проверки доступов, выполнение команд, SMB/WinRM/LDAP массово |
 | evil-winrm (gem) | интерактивный PowerShell-шелл по WinRM, upload/download |
 | impacket (pipx) | secretsdump, GetUserSPNs, psexec/wmiexec и др. |
 | certipy-ad (pipx) | аудит AD CS |
@@ -131,7 +131,8 @@ sudo env PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx upgrade-all
 ## Как пополнять набор
 
 - **apt-пакет** → строка в `packages.txt` (или профильном файле), затем `./setup.sh --yes`.
-- **Python-инструмент** → строка в `pipx-tools.txt` (имя PyPI-пакета).
+- **Python-инструмент** → строка в `pipx-tools.txt`: `имя` для PyPI или
+  `имя|git+https://...` для установки из git-репозитория.
 - **Git-проект** → строка в `git-tools.txt`: `имя|url|тип|точка-входа`,
   типы: `venv` (свой venv + wrapper), `script` (системный python3),
   `bash` (симлинк), `plain` (только клон).

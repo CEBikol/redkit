@@ -2,11 +2,11 @@
 # pipx-tools.txt — Python-инструменты.
 # Каждый ставится в свой изолированный venv:
 #   PIPX_HOME=/opt/pipx, бинарники в /usr/local/bin
-# Формат: имя PyPI-пакета, # — комментарий.
+# Формат: имя (PyPI) или имя|git+https://... (git), # — комментарий.
 # Обновление всех: см. TOOLS.txt
 # ============================================
 
-netexec          # nxc, nxcdb — SMB/WinRM/LDAP, проверки доступов, выполнение команд
+netexec|git+https://github.com/Pennyw0rth/NetExec  # nxc, nxcdb — SMB/WinRM/LDAP, проверки доступов, выполнение команд
 impacket         # secretsdump.py, GetUserSPNs.py, psexec.py, wmiexec.py и др.
 certipy-ad       # certipy — аудит AD CS
 ldapdomaindump   # выгрузка LDAP в читаемые файлы
