@@ -25,6 +25,7 @@ Usage:
   redkit freeze [name...]   Pin current component versions
   redkit rollback [name...] Restore versions from pins.txt
   redkit snapshot           Save the current component state
+  redkit doctor             Run read-only health checks
   redkit -u [setup options] Install missing components (setup.sh --yes)
 
 Paths:
@@ -95,6 +96,86 @@ Safety:
 EOF
 }
 
+doctor_result() {
+    local result="$1"
+    shift
+    if [ "$result" = PASS ]; then
+        DOCTOR_PASSED=$((DOCTOR_PASSED + 1))
+    else
+        DOCTOR_FAILED=$((DOCTOR_FAILED + 1))
+    fi
+    printf '%s %s\n' "$result" "$*"
+}
+
+doctor_command() {
+    local label="$1" output status=0
+    shift
+    output="$("$@" 2>&1)" || status=$?
+    if [ "$status" -eq 0 ] && [ -n "$output" ]; then
+        doctor_result PASS "$label"
+    else
+        doctor_result FAIL "$label (exit $status)"
+    fi
+}
+
+run_doctor() {
+    DOCTOR_PASSED=0
+    DOCTOR_FAILED=0
+    local output status=0 component installed pin
+
+    output="$(nxc --version 2>&1)" || status=$?
+    if [ -n "$output" ] && [[ "$output" =~ [0-9]+\.[0-9]+ ]]; then
+        doctor_result PASS "nxc --version"
+    else
+        doctor_result FAIL "nxc --version"
+    fi
+    doctor_command "evil-winrm --version" evil-winrm --version
+    doctor_command "sqlmap --version" sqlmap --version
+    doctor_command "mitmproxy --version" mitmproxy --version
+    doctor_command "responder -h" responder -h
+    doctor_command "testssl.sh --help" testssl.sh --help
+
+    if command -v deepce.sh >/dev/null 2>&1 || [ -x "$TOOLS_DIR/deepce/deepce.sh" ]; then
+        doctor_result PASS "deepce.sh is present"
+    else
+        doctor_result FAIL "deepce.sh is missing"
+    fi
+    if [ -d "$TOOLS_DIR/seclists" ]; then
+        doctor_result PASS "SecLists directory is present"
+    else
+        doctor_result FAIL "SecLists directory is missing"
+    fi
+    if [ -f "$WORDLISTS_DIR/rockyou.txt" ]; then
+        doctor_result PASS "rockyou.txt is present"
+    else
+        doctor_result FAIL "rockyou.txt is missing"
+    fi
+    if [ -L "$REDKIT_BIN" ] && [ "$(readlink -f "$REDKIT_BIN")" = "$DIR/redkit.sh" ]; then
+        doctor_result PASS "redkit symlink"
+    else
+        doctor_result FAIL "redkit symlink"
+    fi
+
+    while IFS= read -r component; do
+        installed="$(component_installed_version "$component" 2>/dev/null || true)"
+        pin="$(component_pin_value "$component" 2>/dev/null || true)"
+        if [ -z "$installed" ]; then
+            doctor_result FAIL "$component is missing"
+        elif [ -n "$pin" ]; then
+            if component_matches_pin "$component"; then
+                doctor_result PASS "$component matches pin"
+            else
+                doctor_result FAIL "$component differs from pin ($installed != $pin)"
+            fi
+        else
+            doctor_result PASS "$component is installed"
+        fi
+    done < <(component_list)
+
+    echo "Doctor summary: $DOCTOR_PASSED passed, $DOCTOR_FAILED failed."
+    [ "$DOCTOR_FAILED" -eq 0 ]
+}
+
 show_tmux_bindings() {
     cat <<EOF
 Tmux key bindings
@@ -154,8 +235,25 @@ show_status() {
     echo "  Lab network:  $LAB_NET"
     echo "  Active shell: ${SHELL:-unknown}"
     echo "  Login shell:  $(getent passwd "$(id -un)" | cut -d: -f7)"
-    echo "  Python tools: $([ -d /opt/pipx ] && echo present || echo missing)"
-    echo "  Git projects: $([ -d /opt/pentest-tools ] && echo present || echo missing)"
+    echo "  Python tools: $([ -d "$PIPX_HOME" ] && echo present || echo missing) ($PIPX_HOME)"
+    echo "  Git projects: $([ -d "$TOOLS_DIR" ] && echo present || echo missing) ($TOOLS_DIR)"
+    echo
+    printf '%-22s | %-20s | %-20s | %s\n' "Component" "Installed" "Pinned" "State"
+    local component installed pin state
+    while IFS= read -r component; do
+        installed="$(component_installed_version "$component" 2>/dev/null || true)"
+        pin="$(component_pin_value "$component" 2>/dev/null || true)"
+        if [ -z "$installed" ]; then
+            state=MISSING
+        elif [ -z "$pin" ]; then
+            state=unpinned
+        elif component_matches_pin "$component"; then
+            state=pinned
+        else
+            state=MISMATCH
+        fi
+        printf '%-22s | %-20s | %-20s | %s\n' "$component" "${installed:-missing}" "${pin:-none}" "$state"
+    done < <(component_list)
     if command -v ufw >/dev/null 2>&1; then
         echo
         if [ -n "$SUDO" ] && ! command -v sudo >/dev/null 2>&1; then
@@ -209,6 +307,11 @@ case "${1:-}" in
         shift
         [ "$#" -eq 0 ] || { echo "Usage: redkit snapshot" >&2; exit 1; }
         snapshot_create
+        ;;
+    doctor)
+        shift
+        [ "$#" -eq 0 ] || { echo "Usage: redkit doctor" >&2; exit 1; }
+        run_doctor
         ;;
     *)
         echo "Unknown option: $1" >&2
