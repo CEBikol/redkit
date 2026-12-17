@@ -1,0 +1,4 @@
+#!/bin/sh
+# live-config: zsh по умолчанию для live-пользователя.
+# Выполняется при загрузке live-системы, после создания пользователя user.
+chsh -s /usr/bin/zsh user 2>/dev/null || true

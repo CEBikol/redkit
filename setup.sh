@@ -168,7 +168,7 @@ case "$PROFILE" in
         command -v systemctl >/dev/null && $SUDO systemctl enable --now NetworkManager || true
         ;;
     wsl)
-        echo ">>> Напоминание: .wslconfig на стороне Windows — см. TOOLS.md"
+        echo ">>> Напоминание: .wslconfig на стороне Windows — см. TOOLS.txt"
         ;;
 esac
 
@@ -184,7 +184,7 @@ cat <<EOF
     Python-утилиты:   $PIPX_HOME (бинарники в $PIPX_BIN_DIR)
     Git-проекты:      $TOOLS_DIR
     Словари:          $TOOLS_DIR/seclists, $WORDLISTS_DIR/rockyou.txt
-    Состав и описание: $DIR/TOOLS.md
+    Состав и описание: $DIR/TOOLS.txt
 
     Дальше: перелогиньтесь (или выполните zsh), затем инициализируйте pass:
       gpg --full-generate-key

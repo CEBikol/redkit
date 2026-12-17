@@ -22,7 +22,6 @@ mc
 file
 psmisc
 man-db
-pandoc
 
 # --- Комфорт терминала ---
 zsh
@@ -40,6 +39,7 @@ socat
 dnsutils
 whois
 traceroute
+nfs-common
 openvpn
 wireguard-tools
 proxychains-ng

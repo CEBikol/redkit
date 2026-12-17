@@ -17,3 +17,6 @@ responder|https://github.com/lgandx/Responder.git|venv|Responder.py
 sqlmap|https://github.com/sqlmapproject/sqlmap.git|script|sqlmap.py
 testssl|https://github.com/drwetter/testssl.sh.git|bash|testssl.sh
 seclists|https://github.com/danielmiessler/SecLists.git|plain|
+peass-ng|https://github.com/peass-ng/PEASS-ng.git|plain|
+deepce|https://github.com/stealthcopter/deepce.git|bash|deepce.sh
+docker-bench-security|https://github.com/docker/docker-bench-security.git|plain|

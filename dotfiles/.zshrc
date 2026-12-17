@@ -30,3 +30,10 @@ alias fd='fdfind'
 export PATH="$HOME/.local/bin:$PATH"
 export SECLISTS=/opt/pentest-tools/seclists
 export ROCKYOU=/opt/pentest-tools/wordlists/rockyou.txt
+
+# --- Боевой режим: временно открыть сегмент лабы в ufw ---
+# Для Responder, mitm6, reverse-shell listener'ов.
+# LAB_NET поменяй под свою сеть; можно передать CIDR аргументом.
+export LAB_NET=192.168.56.0/24
+lab-open()  { sudo ufw allow from "${1:-$LAB_NET}" comment 'lab session'; }
+lab-close() { sudo ufw delete allow from "${1:-$LAB_NET}"; }

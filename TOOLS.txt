@@ -1,0 +1,315 @@
+============================================================
+REDKIT — состав и эксплуатация набора
+============================================================
+
+Консольный набор для пентеста на базе Debian (trixie). Без графики,
+~60 позиций, каждая с понятной задачей. Один репозиторий разворачивается
+в VM, контейнер, WSL, live-флешку или на железо (включая Raspberry Pi).
+Документация и заметки — plain text, предпросмотр не нужен.
+Отчёты для клиентов готовятся на хосте, а не здесь.
+
+------------------------------------------------------------
+Структура репозитория
+------------------------------------------------------------
+
+packages.txt            apt-пакеты для всех профилей
+packages.vm.txt         добавка для VM (openssh-server, network-manager)
+packages.hardware.txt   добавка для железа (firmware, network-manager)
+pipx-tools.txt          Python-инструменты, каждый в своём venv
+git-tools.txt           проекты из git (клон + venv/wrapper по типу)
+setup.sh                установка всего выше, автоопределение среды
+hardening.sh            базовая защита, запуск вручную после setup.sh
+Dockerfile              контейнерный вариант (тот же setup.sh)
+dotfiles/               .zshrc, .tmux.conf, .vimrc
+live/                   сборка live ISO (build-live.sh + хуки)
+TOOLS.txt               этот файл
+
+------------------------------------------------------------
+Установка
+------------------------------------------------------------
+
+VM / WSL / железо (свежая минимальная Debian):
+
+    git clone <url-репозитория> redkit && cd redkit
+    ./setup.sh                  # среда определяется сама, спросит подтверждение
+    ./setup.sh --yes            # без вопросов
+    ./setup.sh --profile=vm     # принудительно: container | vm | wsl | hardware
+    sudo ./hardening.sh         # по желанию, после setup.sh
+
+Контейнер:
+
+    docker build -t pentest-kit .
+    docker run -it --rm pentest-kit
+    # для L2-инструментов (arp-scan, Responder, mitm6):
+    docker run -it --rm --network host --cap-add NET_RAW --cap-add NET_ADMIN pentest-kit
+
+Скрипт идемпотентен: повторный запуск доустанавливает недостающее
+и обновляет git-клоны, уже установленное не ломает.
+
+------------------------------------------------------------
+Состав: база и комфорт терминала
+------------------------------------------------------------
+
+tmux          параллельные сканы, сессии переживают обрыв SSH
+zsh + плагины подсказки из истории, подсветка синтаксиса (без oh-my-zsh)
+fzf           Ctrl+R — нечёткий поиск по истории
+mc            двухпанельный файловый менеджер, разбор лута
+vim / mcedit  редакторы
+bat           cat с подсветкой (бинарь batcat, алиас cat)
+fd-find       быстрый поиск файлов (бинарь fdfind, алиас fd)
+ripgrep       быстрый поиск по содержимому
+btop          мониторинг ресурсов
+ncdu          интерактивный анализ занятого места
+jq            разбор JSON (вывод nxc, BloodHound)
+git, curl, wget, rsync, unzip, p7zip — база
+file, psmisc, man-db, command-not-found — мелочи минимальной системы
+
+------------------------------------------------------------
+Состав: сетевая база
+------------------------------------------------------------
+
+nmap          ядро набора: сканирование, NSE-скрипты
+arp-scan      обнаружение хостов в L2-сегменте
+tcpdump, tshark   захват и разбор трафика без GUI
+netcat, socat     ручные подключения, баннеры, пробросы
+dnsutils, whois, traceroute   DNS и диагностика
+ike-scan      IPsec/VPN-шлюзы
+snmp + onesixtyone   SNMP-перечисление
+sslscan, testssl.sh (git)   аудит TLS-конфигураций
+nfs-common    showmount и монтирование NFS-шар (Linux-сети)
+openvpn, wireguard-tools    подключение к контурам
+proxychains-ng    прогон инструментов через туннели
+sshuttle (pipx)   VPN через SSH-доступ (pivot)
+
+------------------------------------------------------------
+Состав: Windows / Active Directory
+------------------------------------------------------------
+
+netexec (pipx) -> nxc   проверки доступов, команды, SMB/WinRM/LDAP массово
+evil-winrm (gem)        интерактивный PowerShell по WinRM, upload/download
+impacket (pipx)         secretsdump, GetUserSPNs, psexec/wmiexec и др.
+certipy-ad (pipx)       аудит AD CS
+bloodhound-ce (pipx)    коллектор BloodHound CE (граф строится на хосте)
+ldapdomaindump (pipx)   выгрузка LDAP в читаемые файлы
+enum4linux-ng (pipx)    быстрое SMB/RPC-перечисление
+smbclient, ldap-utils, krb5-user   ручная работа с SMB/LDAP/Kerberos
+responder (git)         LLMNR/NBT-NS-отравление
+mitm6 (pipx)            DHCPv6-атаки
+
+------------------------------------------------------------
+Состав: веб
+------------------------------------------------------------
+
+ffuf          директории, vhost, фаззинг параметров
+whatweb       fingerprint технологий
+nikto         базовый веб-скан, чек-лист находок
+sqlmap (git)  подтверждение и эксплуатация SQLi
+mitmproxy (pipx)  консольный перехват HTTP(S), замена Burp/ZAP
+
+------------------------------------------------------------
+Состав: пароли, словари, post-exploitation
+------------------------------------------------------------
+
+john          офлайн-подбор (без GPU правильный выбор)
+hydra         онлайн-подбор по протоколам
+SecLists (git) -> /opt/pentest-tools/seclists
+rockyou.txt    -> /opt/pentest-tools/wordlists/
+PEASS-ng (git) -> /opt/pentest-tools/peass-ng — исходники linpeas/winpeas;
+              свежий linpeas.sh одной командой:
+              curl -fLO https://github.com/peass-ng/PEASS-ng/releases/latest/download/linpeas.sh
+              На цель заливается по мере надобности (scp, веб-сервер).
+
+------------------------------------------------------------
+Состав: локальные секреты
+------------------------------------------------------------
+
+pass + pass-otp + gnupg — менеджер паролей: GPG, git, TOTP.
+
+Первая настройка:
+    gpg --full-generate-key
+    pass init "<gpg-id>"
+    pass git init
+
+Помни: pass шифрует содержимое записей, но имена записей — это имена
+файлов, видны в дереве каталогов.
+
+------------------------------------------------------------
+Применимость по типам целей
+------------------------------------------------------------
+
+Инструмент                 Windows AD   Samba AD   FreeIPA/ALD   Чистый Linux
+nmap / сеть / веб / пароли      +           +           +              +
+nxc, impacket, BloodHound       +           +        частично            -
+ldapsearch, krb5-user           +           +           +              +
+certipy (AD CS)                 +           +           -              -
+evil-winrm                      +           +           -              - (SSH)
+Responder, mitm6                +      зависит от      слабо            -
+                                 клиентов сети
+nfs-common                      -           -           -              +
+linpeas                         -           -        на цель         на цель
+
+Центр тяжести на Linux-целях: SSH (ключи, конфиги, agent forwarding),
+sudo/SUID/cron/capabilities, NFS, СУБД, веб-приложения, контейнеры.
+Локальная эскалация — ручная методика в первую очередь, linpeas ускоряет.
+
+------------------------------------------------------------
+Виртуализация и контейнеры
+------------------------------------------------------------
+
+Два режима оценки, инструменты разные:
+
+Black box (ты внутри гостя/контейнера, доступа к хосту нет):
+  - nmap/NSE по поверхности: vCenter/ESXi (443, 902), Proxmox (8006),
+    Docker API (2375/2376; открытый 2375 без TLS — критическая находка)
+  - nikto/whatweb по веб-мордам vCenter, Proxmox, Portainer
+  - deepce.sh — перечисление контейнера изнутри: capabilities,
+    docker.sock, seccomp/AppArmor, escape-поверхность
+  - tshark пассивно: LLDP/CDP/STP-анонсы инфраструктуры,
+    чужой трафик на твоём интерфейсе (неправильный promiscuous vSwitch):
+      tshark -i eth0 -f "lldp or cdp or stp"
+  - scapy — VLAN hopping (double tagging), кастомные L2-проверки
+  - arp-scan по доступным сегментам — проверка сегментации VLAN
+
+White box (есть админский доступ к хосту) — выполняется НЕ в redkit:
+  - docker-bench-security (/opt/pentest-tools/docker-bench-security):
+    копируется на аудируемый Docker-хост, запуск там, CIS Docker Benchmark
+  - vSphere: PowerCLI на админской машине + CIS Benchmark документом
+  - Kubernetes (второй эшелон, добавить под проект):
+    kube-bench (CIS), kube-hunter (сетевая разведка)
+
+Виртуальные свитчи изнутри гостя полноценно не оценить: конфигурация
+OVS/vSwitch недоступна, доступны только косвенные проверки выше.
+
+------------------------------------------------------------
+Сеть через NetworkManager (VM)
+------------------------------------------------------------
+
+В VM пакет network-manager установлен, но интерфейс из
+/etc/network/interfaces он по умолчанию не управляет (managed=false).
+Разовая миграция — ИЗ КОНСОЛИ VM, НЕ ПО SSH:
+
+    sudo sed -i 's/managed=false/managed=true/' /etc/NetworkManager/NetworkManager.conf
+    sudo sed -i 's/^\(auto\|allow-hotplug\|iface\)/# \1/' /etc/network/interfaces
+    sudo systemctl restart NetworkManager
+
+Дальше вся сеть без правки файлов — nmtui (TUI) или nmcli:
+
+    nmcli device status
+    nmcli device wifi list && nmcli device wifi connect "SSID" password "пароль"
+    nmcli con mod "Wired connection 1" ipv4.method manual \
+      ipv4.addresses 10.0.0.50/24 ipv4.gateway 10.0.0.1 ipv4.dns 10.0.0.1
+    nmcli con up "Wired connection 1"
+
+В Live NetworkManager уже в образе, миграция не нужна.
+В Docker и WSL сеть управляется снаружи, NetworkManager не используется.
+
+------------------------------------------------------------
+Харденинг
+------------------------------------------------------------
+
+sudo ./hardening.sh после setup.sh. Среда определяется автоматически:
+
+VM / hardware : ufw (deny incoming, allow outgoing, allow SSH),
+                fail2ban, unattended-upgrades.
+WSL           : только unattended-upgrades, периметр — Windows Firewall.
+Docker / Live : отказ с пояснением, там это бессмысленно.
+
+SSH по ключам — только вручную: сначала ssh-copy-id и проверка входа
+в новой сессии, потом отключение парольной аутентификации.
+IPv6 не отключается (mitm6), sysctl-hardening не применяется (ломает pivot).
+
+Входящий файрвол мешает Responder/mitm6/reverse-shell — на время атаки
+открывается сегмент лабы функциями из .zshrc:
+
+    lab-open              # разрешить входящие из $LAB_NET (192.168.56.0/24)
+    lab-open 10.0.0.0/24  # или другой сегмент
+    lab-close             # закрыть обратно
+
+------------------------------------------------------------
+Сценарии работы по типам установки
+------------------------------------------------------------
+
+VM       Основная среда: работа и лабы. Полный L2 (bridge), снапшоты,
+         SSH с хоста. netinst без DE -> setup.sh -> hardening.sh.
+Docker   Одноразовый инструмент под задачу, чистая среда. Лут — через
+         volume (-v $PWD/loot:/loot), иначе исчезнет с контейнером.
+         Обновление = пересборка.
+WSL      Быстрые задачи с Windows-хоста: nmap, nxc, веб, john по мелочи.
+         NAT ограничивает Responder/arp-scan, mirrored-режим помогает.
+Live     Объект клиента: любое железо, физический сегмент, диск не
+         трогается. Обновление = пересборка. Persistence обязателен.
+Hardware Постоянная консольная машина / Raspberry Pi (drop box).
+         На Pi возможны правки firmware-пакетов.
+
+Типовой рабочий день: tmux -> nmap -> перечисление -> доступ
+(nxc/evil-winrm/SSH) -> лут в файлы -> rsync на хост -> разбор
+(BloodHound CE, Wireshark, Obsidian) -> отчёт на хосте.
+Принцип: среда собирает, хост разбирает.
+
+------------------------------------------------------------
+Live ISO
+------------------------------------------------------------
+
+Ниша: загрузка на произвольном железе в физическом сегменте сети
+(arp-scan/Responder/mitm6 без NAT-танцев), диск машины не трогается.
+setup.sh не изменяется: chroot-хук вызывает его с профилем container.
+
+Сборка (на Debian-машине, root, ~10 ГБ места):
+
+    sudo apt install live-build
+    cd redkit/live
+    sudo ./build-live.sh
+    # Результат: live/build/live-image-amd64.hybrid.iso
+
+Тест в QEMU до записи на флешку:
+
+    qemu-system-x86_64 -enable-kvm -m 2048 \
+      -cdrom live/build/live-image-amd64.hybrid.iso -boot d
+
+Запись на флешку (осторожно с именем устройства!):
+
+    sudo dd if=live/build/live-image-amd64.hybrid.iso \
+      of=/dev/sdX bs=4M status=progress oflag=sync
+
+PERSISTENCE ОБЯЗАТЕЛЕН (иначе лут, отчёты и pass-хранилище умирают
+при перезагрузке). На свободном месте флешки после записи ISO создать
+раздел, затем:
+
+    sudo cryptsetup luksFormat /dev/sdX3
+    sudo cryptsetup open /dev/sdX3 persist
+    sudo mkfs.ext4 -L persistence /dev/mapper/persist
+    sudo mkdir -p /mnt/persist && sudo mount /dev/mapper/persist /mnt/persist
+    echo "/ union" | sudo tee /mnt/persist/persistence.conf
+    sudo umount /mnt/persist && sudo cryptsetup close persist
+
+При загрузке live-boot спросит LUKS-пароль и смонтирует раздел поверх
+системы. Обновление live = пересборка: sudo lb clean в live/build/,
+затем снова sudo ./build-live.sh.
+
+------------------------------------------------------------
+Обновление
+------------------------------------------------------------
+
+    sudo apt update && sudo apt upgrade
+    sudo env PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx upgrade-all
+    ./setup.sh --yes      # git-проекты + новые пакеты из списков
+
+------------------------------------------------------------
+Как пополнять набор
+------------------------------------------------------------
+
+apt-пакет          -> строка в packages.txt (или профильном файле)
+Python-инструмент  -> строка в pipx-tools.txt (имя PyPI-пакета)
+Git-проект         -> строка в git-tools.txt: имя|url|тип|точка-входа
+                      типы: venv, script, bash, plain
+После добавления   -> ./setup.sh --yes и короткая строка "зачем"
+                      в этот файл, чтобы состав оставался понятным.
+
+------------------------------------------------------------
+Осознанно не входит
+------------------------------------------------------------
+
+Metasploit (тяжёлый, базовый цикл покрывается nxc+impacket),
+hashcat (нет GPU, на хосте), Burp/ZAP (GUI, есть mitmproxy),
+Nessus/GVM (отдельная VM), nuclei/wpscan/masscan (второй эшелон),
+C2-фреймворки, pandoc (отчёты готовятся на хосте).

@@ -3,7 +3,7 @@
 # Каждый ставится в свой изолированный venv:
 #   PIPX_HOME=/opt/pipx, бинарники в /usr/local/bin
 # Формат: имя PyPI-пакета, # — комментарий.
-# Обновление всех: см. TOOLS.md
+# Обновление всех: см. TOOLS.txt
 # ============================================
 
 netexec          # nxc, nxcdb — SMB/WinRM/LDAP, проверки доступов, выполнение команд
@@ -15,3 +15,4 @@ mitm6            # DHCPv6-атаки в AD-сетях
 bloodhound-ce    # bloodhound-ce-python — коллектор для BloodHound CE
 sshuttle         # VPN через обычный SSH-доступ (pivot)
 mitmproxy        # консольный HTTP(S)-прокси, замена Burp/ZAP без GUI
+scapy            # конструктор пакетов: VLAN hopping, нестандартные L2-проверки
