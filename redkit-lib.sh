@@ -9,7 +9,8 @@ STATE_DIR="${REDKIT_STATE_DIR:-/var/lib/redkit}"
 REDKIT_BIN="${REDKIT_BIN:-/usr/local/bin/redkit}"
 REDKIT_VERBOSE="${REDKIT_VERBOSE:-0}"
 SUDO="${SUDO:-}"
-export PIPX_HOME PIPX_BIN_DIR
+GIT_TERMINAL_PROMPT=0
+export PIPX_HOME PIPX_BIN_DIR GIT_TERMINAL_PROMPT
 
 component_list() {
     local line entry name
@@ -151,7 +152,7 @@ pipx_installed_version() {
     local wanted="$1" name version
     while read -r name version _; do
         [ "$name" = "$wanted" ] && { printf '%s\n' "$version"; return 0; }
-    done < <($SUDO env PIPX_HOME="$PIPX_HOME" PIPX_BIN_DIR="$PIPX_BIN_DIR" pipx list --short 2>/dev/null)
+    done < <($SUDO env GIT_TERMINAL_PROMPT=0 PIPX_HOME="$PIPX_HOME" PIPX_BIN_DIR="$PIPX_BIN_DIR" pipx list --short 2>/dev/null)
     return 1
 }
 
@@ -197,8 +198,12 @@ for path in glob.glob(os.path.join(sys.argv[1], "lib", "python*", "site-packages
 PY
 }
 
+git_cmd() {
+    $SUDO env GIT_TERMINAL_PROMPT=0 git "$@"
+}
+
 git_installed_commit() {
-    $SUDO git -C "$TOOLS_DIR/$1" rev-parse HEAD 2>/dev/null
+    git_cmd -C "$TOOLS_DIR/$1" rev-parse HEAD 2>/dev/null
 }
 
 component_installed_version() {
@@ -234,7 +239,7 @@ component_matches_pin() {
     current="$(git_installed_commit "$name")" || return 1
     [[ "$current" == "$pin"* ]] && return 0
     local resolved
-    resolved="$($SUDO git -C "$TOOLS_DIR/$name" rev-parse "${pin}^{commit}" 2>/dev/null || true)"
+    resolved="$(git_cmd -C "$TOOLS_DIR/$name" rev-parse "${pin}^{commit}" 2>/dev/null || true)"
     [ -n "$resolved" ] && [ "$resolved" = "$current" ]
 }
 
@@ -245,11 +250,11 @@ print_component_result() {
 
 git_checkout_ref() {
     local target="$1" ref="$2"
-    if $SUDO git -C "$target" cat-file -e "${ref}^{commit}" 2>/dev/null; then
-        run_quiet $SUDO git -C "$target" checkout --detach "$ref"
+    if git_cmd -C "$target" cat-file -e "${ref}^{commit}" 2>/dev/null; then
+        run_quiet git_cmd -C "$target" checkout --detach "$ref"
     else
-        run_quiet $SUDO git -C "$target" fetch origin "$ref" &&
-            run_quiet $SUDO git -C "$target" checkout --detach FETCH_HEAD
+        run_quiet git_cmd -C "$target" fetch origin "$ref" &&
+            run_quiet git_cmd -C "$target" checkout --detach FETCH_HEAD
     fi
 }
 
@@ -319,17 +324,17 @@ component_apply() {
         [ -n "$pin" ] && install_spec="$spec@$pin"
         if [[ "$spec" != git+* ]] && [ -n "$pin" ]; then install_spec="$name==$pin"; fi
         if [ "$mode" = upgrade ] && [ -n "$installed" ] && [ -z "$pin" ]; then
-            if ! run_quiet $SUDO env PIPX_HOME="$PIPX_HOME" PIPX_BIN_DIR="$PIPX_BIN_DIR" pipx upgrade "$name"; then
+            if ! run_quiet $SUDO env GIT_TERMINAL_PROMPT=0 PIPX_HOME="$PIPX_HOME" PIPX_BIN_DIR="$PIPX_BIN_DIR" pipx upgrade "$name"; then
                 print_component_result "$component" "$from" "$to" failed
                 return 1
             fi
         elif [ -n "$installed" ]; then
-            if ! run_quiet $SUDO env PIPX_HOME="$PIPX_HOME" PIPX_BIN_DIR="$PIPX_BIN_DIR" pipx install --force "$install_spec"; then
+            if ! run_quiet $SUDO env GIT_TERMINAL_PROMPT=0 PIPX_HOME="$PIPX_HOME" PIPX_BIN_DIR="$PIPX_BIN_DIR" pipx install --force "$install_spec"; then
                 print_component_result "$component" "$from" "$to" failed
                 return 1
             fi
         else
-            if ! run_quiet $SUDO env PIPX_HOME="$PIPX_HOME" PIPX_BIN_DIR="$PIPX_BIN_DIR" pipx install "$install_spec"; then
+            if ! run_quiet $SUDO env GIT_TERMINAL_PROMPT=0 PIPX_HOME="$PIPX_HOME" PIPX_BIN_DIR="$PIPX_BIN_DIR" pipx install "$install_spec"; then
                 print_component_result "$component" "$from" "$to" failed
                 return 1
             fi
@@ -354,9 +359,9 @@ component_apply() {
     local before="$installed" changed=0
     if [ ! -d "$target/.git" ]; then
         if [ -n "$pin" ]; then
-            run_quiet $SUDO git clone "$url" "$target" && git_checkout_ref "$target" "$pin"
+            run_quiet git_cmd clone "$url" "$target" && git_checkout_ref "$target" "$pin"
         else
-            run_quiet $SUDO git clone --depth 1 "$url" "$target"
+            run_quiet git_cmd clone --depth 1 "$url" "$target"
         fi || {
             print_component_result "$component" "$from" "$to" failed
             return 1
@@ -365,7 +370,7 @@ component_apply() {
     elif [ -n "$pin" ]; then
         local resolved current
         current="$(git_installed_commit "$name")"
-        resolved="$($SUDO git -C "$target" rev-parse "${pin}^{commit}" 2>/dev/null || true)"
+        resolved="$(git_cmd -C "$target" rev-parse "${pin}^{commit}" 2>/dev/null || true)"
         if [[ "$current" != "$pin"* ]] && [ "$current" != "$resolved" ]; then
             if ! git_checkout_ref "$target" "$pin"; then
                 print_component_result "$component" "$from" "$to" failed
@@ -374,22 +379,22 @@ component_apply() {
             changed=1
         fi
     elif [ "$mode" = upgrade ]; then
-        if ! $SUDO git -C "$target" symbolic-ref -q HEAD >/dev/null 2>&1; then
+        if ! git_cmd -C "$target" symbolic-ref -q HEAD >/dev/null 2>&1; then
             local remote_default branch
-            run_quiet $SUDO git -C "$target" remote set-head origin --auto
-            remote_default="$($SUDO git -C "$target" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"
+            run_quiet git_cmd -C "$target" remote set-head origin --auto
+            remote_default="$(git_cmd -C "$target" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"
             branch="${remote_default#origin/}"
             if [ -z "$branch" ]; then
                 print_component_result "$component" "$from" "$to" failed
                 return 1
             fi
-            if $SUDO git -C "$target" show-ref --verify --quiet "refs/heads/$branch"; then
-                run_quiet $SUDO git -C "$target" checkout "$branch"
+            if git_cmd -C "$target" show-ref --verify --quiet "refs/heads/$branch"; then
+                run_quiet git_cmd -C "$target" checkout "$branch"
             else
-                run_quiet $SUDO git -C "$target" checkout -b "$branch" "origin/$branch"
+                run_quiet git_cmd -C "$target" checkout -b "$branch" "origin/$branch"
             fi
         fi
-        if ! run_quiet $SUDO git -C "$target" pull --ff-only; then
+        if ! run_quiet git_cmd -C "$target" pull --ff-only; then
             print_component_result "$component" "$from" "$to" failed
             return 1
         fi

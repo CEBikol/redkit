@@ -8,16 +8,23 @@ setopt SHARE_HISTORY HIST_IGNORE_DUPS HIST_IGNORE_SPACE
 autoload -Uz compinit && compinit
 zstyle ':completion:*' menu select
 
-# --- Плагины (пакеты Debian, не oh-my-zsh) ---
-source /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh
-source /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+# --- Plugins (Debian packages, no oh-my-zsh) ---
+# Rich editing features require a capable terminal; avoid display corruption on dumb tty.
+if [[ "$TERM" != dumb && "$TERM" != unknown && -n "$TERM" ]]; then
+    source /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh
+    source /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+fi
 
 # --- fzf: Ctrl+R по истории, Ctrl+T по файлам ---
 [ -f /usr/share/fzf/key-bindings.zsh ] && source /usr/share/fzf/key-bindings.zsh
 [ -f /usr/share/doc/fzf/examples/key-bindings.zsh ] && source /usr/share/doc/fzf/examples/key-bindings.zsh
 
 # --- Prompt ---
-PROMPT='%F{green}%n@%m%f:%F{blue}%~%f %# '
+if [[ "$TERM" == dumb || "$TERM" == unknown || -z "$TERM" ]]; then
+    PROMPT='%n@%m:%~ %# '
+else
+    PROMPT='%F{green}%n@%m%f:%F{blue}%~%f %# '
+fi
 
 # --- Алиасы ---
 alias ls='ls --color=auto'
