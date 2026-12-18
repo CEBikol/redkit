@@ -60,7 +60,7 @@ esac
 
 echo ">>> Installing packages only: ${PKGS[*]}"
 $SUDO apt update
-DEBIAN_FRONTEND=noninteractive $SUDO apt install -y "${PKGS[@]}"
+$SUDO env DEBIAN_FRONTEND=noninteractive apt install -y "${PKGS[@]}"
 
 cat <<EOF
 

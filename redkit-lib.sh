@@ -26,26 +26,26 @@ component_list() {
 }
 
 component_resolve() {
-    local name="$1" entry base
+    local name="$1" entry entries
     case "$name" in
         nxc|nxcdb) name=netexec ;;
         certipy) name=certipy-ad ;;
         bloodhound-ce-python) name=bloodhound-ce ;;
     esac
+    entries="$(component_list)"
     if [[ "$name" == *:* ]]; then
         if [ "${name%%:*}" = git ] && [ "${name#*:}" = netexec ]; then
             name="pipx:netexec"
         elif [ "${name%%:*}" = git ] && [ "${name#*:}" = enum4linux-ng ]; then
             name="pipx:enum4linux-ng"
         fi
-        base="${name#*:}"
         while IFS= read -r entry; do
             [ "$entry" = "$name" ] && { printf '%s\n' "$name"; return 0; }
-        done < <(component_list)
+        done <<< "$entries"
     else
         while IFS= read -r entry; do
             [ "${entry#*:}" = "$name" ] && { printf '%s\n' "$entry"; return 0; }
-        done < <(component_list)
+        done <<< "$entries"
     fi
     echo "Unknown component: $1" >&2
     return 1
@@ -176,6 +176,27 @@ for path in glob.glob(os.path.join(sys.argv[1], "lib", "python*", "site-packages
 PY
 }
 
+pipx_git_requested_revision() {
+    local name="$1"
+    $SUDO python3 - "$PIPX_HOME/venvs/$name" 2>/dev/null <<'PY'
+import glob
+import json
+import os
+import sys
+
+for path in glob.glob(os.path.join(sys.argv[1], "lib", "python*", "site-packages", "*.dist-info", "direct_url.json")):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+        revision = data.get("vcs_info", {}).get("requested_revision")
+        if revision:
+            print(revision)
+            break
+    except (OSError, ValueError):
+        pass
+PY
+}
+
 git_installed_commit() {
     $SUDO git -C "$TOOLS_DIR/$1" rev-parse HEAD 2>/dev/null
 }
@@ -189,8 +210,10 @@ component_installed_version() {
 }
 
 component_matches_pin() {
-    local component="$1" pin current kind name spec
-    pin="$(component_pin_value "$component")" || return 1
+    local component="$1" pin="${2:-}" current kind name spec
+    if [ -z "$pin" ]; then
+        pin="$(component_pin_value "$component")" || return 1
+    fi
     kind="${component%%:*}"
     name="${component#*:}"
     if [ "$kind" = pipx ]; then
@@ -199,7 +222,10 @@ component_matches_pin() {
             current="$(pipx_git_commit "$name")"
             [ -n "$current" ] || return 1
             [[ "$current" == "$pin"* ]] && return 0
-            return 1
+            local requested
+            requested="$(pipx_git_requested_revision "$name")"
+            [ -n "$requested" ] && [ "$requested" = "$pin" ]
+            return
         fi
         current="$(pipx_installed_version "$name")" || return 1
         [ "$current" = "$pin" ]
@@ -255,6 +281,7 @@ git_post_install() {
 component_apply() {
     local mode="$1" component="$2" override="${3:-}"
     local kind name installed pin spec target url kind_git entry from to action
+    local before_commit="" after_commit=""
     COMPONENT_ACTION=failed
     kind="${component%%:*}"
     name="${component#*:}"
@@ -266,10 +293,11 @@ component_apply() {
 
     if [ "$kind" = pipx ]; then
         spec="$(pipx_spec "$name")"
+        if [[ "$spec" == git+* ]] && [ -n "$installed" ]; then
+            before_commit="$(pipx_git_commit "$name")"
+        fi
         if [[ "$spec" == git+* ]]; then
-            local current_commit=""
-            [ -n "$installed" ] && current_commit="$(pipx_git_commit "$name")"
-            if [ -n "$pin" ] && [ -n "$current_commit" ] && [[ "$current_commit" == "$pin"* ]]; then
+            if [ -n "$pin" ] && [ -n "$installed" ] && component_matches_pin "$component" "$pin"; then
                 COMPONENT_ACTION=skipped
                 print_component_result "$component" "$from" "$pin" skipped
                 return 0
@@ -307,9 +335,12 @@ component_apply() {
             fi
         fi
         to="$(pipx_installed_version "$name" 2>/dev/null || echo unknown)"
+        if [[ "$spec" == git+* ]]; then
+            after_commit="$(pipx_git_commit "$name")"
+        fi
         if [ "$mode" = rollback ]; then COMPONENT_ACTION="rolled back";
         elif [ -z "$installed" ]; then COMPONENT_ACTION=installed;
-        elif [ "$from" = "$to" ]; then COMPONENT_ACTION=skipped;
+        elif [ "$from" = "$to" ] && [ "$before_commit" = "$after_commit" ]; then COMPONENT_ACTION=skipped;
         else COMPONENT_ACTION=updated; fi
         print_component_result "$component" "$from" "$to" "$COMPONENT_ACTION"
         return 0
@@ -399,7 +430,7 @@ snapshot_create() {
             [ -n "$commit" ] && printf '%s=%s\n' "$component" "$commit" >> "$temporary"
         fi
     done < <(component_list)
-    $SUDO cp "$temporary" "$destination"
+    $SUDO install -m 0644 "$temporary" "$destination"
     rm -f -- "$temporary"
     $SUDO ln -sfn "$(basename "$destination")" "$STATE_DIR/latest"
 
@@ -428,6 +459,8 @@ state_file_resolve() {
 
 state_lookup() {
     local file="$1" key="$2" line
+    [ -f "$file" ] || return 2
+    [ -r "$file" ] || return 2
     while IFS= read -r line; do
         case "$line" in ''|'#'*) continue ;; esac
         if [ "${line%%=*}" = "$key" ]; then
@@ -536,6 +569,14 @@ rollback_components() {
         state_file="$(state_file_resolve "$requested_state")"
         if [ ! -f "$state_file" ]; then
             echo "State file not found: $state_file" >&2
+            return 1
+        fi
+        if [ ! -r "$state_file" ]; then
+            echo "State file not readable: $state_file" >&2
+            return 1
+        fi
+        if ! grep -qE '^(redkit|pipx:[^=]+|git:[^=]+)=.' "$state_file"; then
+            echo "State file has no valid records: $state_file" >&2
             return 1
         fi
     fi

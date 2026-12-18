@@ -115,20 +115,27 @@ echo "wireshark-common wireshark-common/install-setuid boolean true" \
     | $SUDO debconf-set-selections
 
 echo ">>> Installing apt packages"
-$SUDO apt update
 mapfile -t PKGS < <(grep -hE '^[a-zA-Z0-9]' "$DIR/packages.txt")
 case "$PROFILE" in
     vm)       mapfile -t EXTRA < <(grep -hE '^[a-zA-Z0-9]' "$DIR/packages.vm.txt"); PKGS+=("${EXTRA[@]}") ;;
     hardware) mapfile -t EXTRA < <(grep -hE '^[a-zA-Z0-9]' "$DIR/packages.hardware.txt"); PKGS+=("${EXTRA[@]}") ;;
 esac
+MISSING_PKGS=()
 for pkg in "${PKGS[@]}"; do
     if dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q '^install ok installed$'; then
         APT_PRESENT=$((APT_PRESENT + 1))
     else
         APT_NEW=$((APT_NEW + 1))
+        MISSING_PKGS+=("$pkg")
     fi
 done
-DEBIAN_FRONTEND=noninteractive $SUDO apt install -y --no-install-recommends "${PKGS[@]}"
+if [ "${#MISSING_PKGS[@]}" -gt 0 ]; then
+    $SUDO apt update
+    $SUDO env DEBIAN_FRONTEND=noninteractive \
+        apt install -y --no-install-recommends "${MISSING_PKGS[@]}"
+else
+    echo ">>> APT packages: all present; nothing to install"
+fi
 
 # Add the invoking user to the wireshark group (tshark/dumpcap without sudo).
 if getent group wireshark >/dev/null 2>&1; then
