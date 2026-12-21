@@ -36,6 +36,37 @@ for arg in "$@"; do
     esac
 done
 
+print_setup_banner() {
+    cat <<'EOF'
+  _____  ______  _____  _  __ _______
+ |  __ \|  ____|  __ \| |/ /|__   __|
+ | |__) | |__  | |  | | ' /    | |
+ |  _  /|  __| | |  | |  <     | |
+ | | \ \| |____| |__| | . \    | |
+ |_|  \_\______|_____/|_|\_\   |_|
+
+WARNING: this script will rewrite parts of this Debian system.
+It can change APT sources, install packages, write /opt and /usr/local/bin,
+replace dotfiles, set Zsh as the login shell and enable SSH/NetworkManager.
+It is intended for a dedicated VM or lab machine, not a production desktop.
+EOF
+}
+
+print_setup_banner
+if [ "$ASSUME_YES" -eq 0 ]; then
+    if [ -t 0 ]; then
+        echo "Type YES to apply these changes, or anything else to abort:"
+        read -r setup_confirmation
+        if [ "$setup_confirmation" != YES ]; then
+            echo "Aborted by user."
+            exit 1
+        fi
+    else
+        echo "Non-interactive setup requires --yes. Aborting without changes." >&2
+        exit 1
+    fi
+fi
+
 detect_profile() {
     if grep -qi microsoft /proc/version 2>/dev/null; then
         echo wsl; return
@@ -73,6 +104,15 @@ case "$PROFILE" in
     container|vm|wsl|hardware) ;;
     *) echo "Invalid profile: $PROFILE" >&2; exit 1 ;;
 esac
+TMUX_ALT_CHOICE=auto
+if [ "$ASSUME_YES" -eq 0 ] && [ -t 0 ]; then
+    echo "Enable Alt-based tmux bindings? [Y/n]"
+    read -r tmux_alt_answer
+    case "$tmux_alt_answer" in
+        n|N|no|No|NO) TMUX_ALT_CHOICE=disabled ;;
+        *) TMUX_ALT_CHOICE=enabled ;;
+    esac
+fi
 if [ "$UPGRADE" -eq 1 ] && is_live; then
     echo "Live is frozen. Rebuild the ISO from pinned versions instead." >&2
     exit 1
@@ -184,8 +224,7 @@ $SUDO mkdir -p "$TOOLS_DIR" "$WORDLISTS_DIR"
 ROCKYOU_STATUS="already present"
 if [ ! -f "$WORDLISTS_DIR/rockyou.txt" ]; then
     echo ">>> Downloading rockyou.txt (~133 MB)"
-    if run_quiet $SUDO curl -fL --retry 2 -o "$WORDLISTS_DIR/rockyou.txt" \
-            https://github.com/brannondorsey/naive-hashcat/releases/download/data/rockyou.txt; then
+    if download_rockyou; then
         ROCKYOU_STATUS="downloaded"
     else
         ROCKYOU_STATUS="download failed"
@@ -210,6 +249,19 @@ for f in .zshrc .tmux.conf .vimrc; do
     ln -sf "$DIR/dotfiles/$f" "$TARGET_HOME/$f"
     DOTFILES_CHANGED=$((DOTFILES_CHANGED + 1))
 done
+
+$SUDO install -d -m 0700 -o "$TARGET_USER" -g "$TARGET_USER" \
+    "$TARGET_HOME/redkit-workspace/logs" "$TARGET_HOME/.config/redkit"
+
+TMUX_ALT_STATUS=enabled
+if [ "$TMUX_ALT_CHOICE" = disabled ]; then
+    tmux_alt_disable_for_home "$TARGET_HOME"
+    TMUX_ALT_STATUS=disabled
+elif [ "$TMUX_ALT_CHOICE" = auto ] && [ -f "$TARGET_HOME/.config/redkit/tmux-alt-bindings.disabled" ]; then
+    TMUX_ALT_STATUS=disabled
+else
+    tmux_alt_enable_for_home "$TARGET_HOME"
+fi
 
 case "$PROFILE" in
     vm)       command -v systemctl >/dev/null && $SUDO systemctl enable --now ssh || true ;;
@@ -241,6 +293,8 @@ cat <<EOF
     redkit CLI:     $CLI_STATUS ($REDKIT_BIN)
     Dotfiles:       $DOTFILES_CHANGED installed or refreshed; $((3 - DOTFILES_CHANGED)) already configured
     Login shell:    $SHELL_STATUS
+    Tmux Alt keys:  $TMUX_ALT_STATUS
+    Workspace:      $TARGET_HOME/redkit-workspace
 
     Python tools:   $PIPX_HOME (binaries in $PIPX_BIN_DIR)
     Git projects:   $TOOLS_DIR

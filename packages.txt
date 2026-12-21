@@ -25,7 +25,6 @@ man-db
 
 # --- Комфорт терминала ---
 zsh
-zsh-autosuggestions
 zsh-syntax-highlighting
 bat
 fd-find

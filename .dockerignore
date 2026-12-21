@@ -1,0 +1,6 @@
+live/build/
+.tmp*
+*.log
+typescript
+pins.txt.bak
+tests/

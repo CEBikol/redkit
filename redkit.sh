@@ -12,6 +12,11 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 source "$DIR/redkit-lib.sh"
 
+REDKIT_CONFIG_DIR="${REDKIT_CONFIG_DIR:-$HOME/.config/redkit}"
+REDKIT_WORKSPACE="${REDKIT_WORKSPACE:-$HOME/redkit-workspace}"
+REDKIT_LOG_ENABLED_FILE="$REDKIT_CONFIG_DIR/logging.enabled"
+REDKIT_LOG_DIR="$REDKIT_WORKSPACE/logs"
+
 is_live() {
     [ "${REDKIT_FORCE_LIVE:-0}" = 1 ] || [ -d /run/live ] || grep -qs 'boot=live' /proc/cmdline
 }
@@ -24,11 +29,13 @@ Commands:
   redkit -h                 Show this overview
   redkit -s                 Show installed/pinned versions and system status
   redkit -T                 Show configured and built-in Tmux key bindings
+  redkit tmux-alt on|off    Toggle direct Alt key bindings
   redkit -u                 Install missing components and enforce pins
   redkit upgrade            Snapshot and upgrade unpinned components
   redkit freeze             Record installed versions in pins.txt
   redkit rollback           Restore versions from pins.txt or a state file
   redkit snapshot           Save the current component state
+  redkit log on|off         Enable or disable interactive session logging
   redkit doctor             Run read-only health checks
 
 Use redkit <command> -h for complete command documentation.
@@ -309,6 +316,81 @@ Examples:
 EOF
 }
 
+usage_tmux_alt() {
+    cat <<'EOF'
+redkit tmux-alt - enable or disable direct Alt key bindings
+
+Syntax:
+  redkit tmux-alt on
+  redkit tmux-alt off
+  redkit tmux-alt status
+  redkit tmux-alt -h
+
+Arguments and flags:
+  on           Enable the direct Alt-based pane/window bindings.
+  off          Disable them; prefix-based Vim navigation remains available.
+  status       Show the current setting.
+  -h, --help   Show this help without changing configuration.
+
+Behavior and side effects:
+  Creates or removes ~/.config/redkit/tmux-alt-bindings.conf and a disabled marker.
+  The base ~/.tmux.conf sources that file only when it exists.
+  Apply to a running server with: tmux source-file ~/.tmux.conf
+  This is useful in WSL, where Alt+Enter may be reserved by the host terminal.
+  setup.sh also asks about Alt bindings during an interactive installation.
+
+Exit codes:
+  0  The setting or status was applied/displayed.
+  1  Invalid arguments or the configuration could not be written.
+
+Examples:
+  redkit tmux-alt off
+  tmux source-file ~/.tmux.conf
+  redkit tmux-alt on
+  redkit tmux-alt status
+EOF
+}
+
+usage_log() {
+    cat <<'EOF'
+redkit log - control interactive shell session logging
+
+Syntax:
+  redkit log on
+  redkit log off
+  redkit log status
+  redkit log path
+  redkit log -h
+
+Arguments and flags:
+  on           Enable logging for new interactive Zsh sessions.
+  off          Disable logging for new sessions; existing logs are preserved.
+  status       Show whether logging is enabled.
+  path         Print the log directory.
+  -h, --help   Show this help without changing configuration.
+
+Behavior and side effects:
+  on creates ~/.config/redkit/logging.enabled and ~/redkit-workspace/logs.
+  off removes only the enable marker. New sessions started through script(1)
+  record terminal input and output to session-<timestamp>-<pid>.log with mode 0600.
+  Nested Tmux shells do not create additional logs; the outer session records Tmux.
+  Configuration is per user. Run redkit log as the user who owns the sessions.
+  Open a new Zsh session after changing the setting.
+  Logs may contain passwords, tokens and other sensitive input. Review and protect
+  the workspace accordingly; delete sensitive logs explicitly when no longer needed.
+
+Exit codes:
+  0  The requested setting or status was applied/displayed.
+  1  Invalid arguments or the configuration could not be written.
+
+Examples:
+  redkit log on
+  redkit log status
+  redkit log off
+  redkit log path
+EOF
+}
+
 latest_component_target() {
     local component="$1" kind="${component%%:*}" name="${component#*:}" spec url
     if [ "$kind" = pipx ]; then
@@ -488,6 +570,8 @@ show_tmux_bindings() {
     cat <<EOF
 Tmux key bindings
 Configuration: $DIR/dotfiles/.tmux.conf
+Alt bindings: $(tmux_alt_is_enabled_for_home "$HOME" && echo enabled || echo disabled)
+Toggle: redkit tmux-alt on|off
 
 Modifier model:
   Ctrl+b                  Tmux prefix (built-in default)
@@ -537,6 +621,64 @@ Inspect the effective tables of a running Tmux server:
 EOF
 }
 
+manage_tmux_alt() {
+    local action="$1"
+    case "$action" in
+        on)
+            tmux_alt_enable_for_home "$HOME"
+            echo "Alt bindings enabled. Apply with: tmux source-file ~/.tmux.conf"
+            ;;
+        off)
+            tmux_alt_disable_for_home "$HOME"
+            echo "Alt bindings disabled. Apply with: tmux source-file ~/.tmux.conf"
+            ;;
+        status)
+            if tmux_alt_is_enabled_for_home "$HOME"; then
+                echo "Tmux Alt bindings: enabled"
+            else
+                echo "Tmux Alt bindings: disabled"
+            fi
+            ;;
+        *)
+            echo "Unknown tmux-alt action: $action" >&2
+            echo "See redkit tmux-alt -h" >&2
+            return 1
+            ;;
+    esac
+}
+
+manage_session_logging() {
+    local action="$1"
+    case "$action" in
+        on)
+            install -d -m 0700 "$REDKIT_CONFIG_DIR" "$REDKIT_LOG_DIR"
+            : > "$REDKIT_LOG_ENABLED_FILE"
+            chmod 0600 "$REDKIT_LOG_ENABLED_FILE"
+            echo "Session logging enabled. Open a new Zsh session to start recording."
+            echo "Log directory: $REDKIT_LOG_DIR"
+            ;;
+        off)
+            rm -f -- "$REDKIT_LOG_ENABLED_FILE"
+            echo "Session logging disabled for new sessions. Existing logs are preserved."
+            ;;
+        status)
+            if [ -f "$REDKIT_LOG_ENABLED_FILE" ]; then
+                echo "Session logging: enabled ($REDKIT_LOG_DIR)"
+            else
+                echo "Session logging: disabled"
+            fi
+            ;;
+        path)
+            printf '%s\n' "$REDKIT_LOG_DIR"
+            ;;
+        *)
+            echo "Unknown log action: $action" >&2
+            echo "See redkit log -h" >&2
+            return 1
+            ;;
+    esac
+}
+
 show_status() {
     echo "redkit status"
     echo "  Repository:   $DIR"
@@ -545,6 +687,11 @@ show_status() {
     echo "  Login shell:  $(getent passwd "$(id -un)" | cut -d: -f7)"
     echo "  Python tools: $([ -d "$PIPX_HOME" ] && echo present || echo missing) ($PIPX_HOME)"
     echo "  Git projects: $([ -d "$TOOLS_DIR" ] && echo present || echo missing) ($TOOLS_DIR)"
+    if [ -f "$REDKIT_LOG_ENABLED_FILE" ]; then
+        echo "  Session log:  enabled ($REDKIT_LOG_DIR)"
+    else
+        echo "  Session log:  disabled"
+    fi
     echo
     printf '%-22s | %-20s | %-20s | %s\n' "Component" "Installed" "Pinned" "State"
     local component installed pin state
@@ -589,6 +736,13 @@ case "${1:-}" in
         if [ "${1:-}" = -h ] || [ "${1:-}" = --help ]; then usage_tmux; exit 0; fi
         [ "$#" -eq 0 ] || { echo "Unknown argument for -T: $1" >&2; echo "See redkit -T -h" >&2; exit 1; }
         show_tmux_bindings
+        ;;
+    tmux-alt)
+        shift
+        if [ "${1:-}" = -h ] || [ "${1:-}" = --help ]; then usage_tmux_alt; exit 0; fi
+        action="${1:-status}"
+        [ "$#" -le 1 ] || { echo "Usage: redkit tmux-alt on|off|status" >&2; echo "See redkit tmux-alt -h" >&2; exit 1; }
+        manage_tmux_alt "$action"
         ;;
     -u|--update)
         shift
@@ -667,6 +821,13 @@ case "${1:-}" in
         if [ "${1:-}" = -h ] || [ "${1:-}" = --help ]; then usage_snapshot; exit 0; fi
         [ "$#" -eq 0 ] || { echo "Unknown argument for snapshot: $1" >&2; echo "See redkit snapshot -h" >&2; exit 1; }
         snapshot_create
+        ;;
+    log)
+        shift
+        if [ "${1:-}" = -h ] || [ "${1:-}" = --help ]; then usage_log; exit 0; fi
+        action="${1:-status}"
+        [ "$#" -le 1 ] || { echo "Usage: redkit log on|off|status|path" >&2; echo "See redkit log -h" >&2; exit 1; }
+        manage_session_logging "$action"
         ;;
     doctor)
         shift

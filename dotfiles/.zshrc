@@ -11,7 +11,6 @@ zstyle ':completion:*' menu select
 # --- Plugins (Debian packages, no oh-my-zsh) ---
 # Rich editing features require a capable terminal; avoid display corruption on dumb tty.
 if [[ "$TERM" != dumb && "$TERM" != unknown && -n "$TERM" ]]; then
-    source /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh
     source /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
 fi
 
@@ -30,7 +29,7 @@ fi
 alias ls='ls --color=auto'
 alias ll='ls -alF'
 alias grep='grep --color=auto'
-alias cat='batcat'
+alias batf='batcat'
 alias fd='fdfind'
 
 # --- Пути набора ---
@@ -41,3 +40,12 @@ export ROCKYOU=/opt/pentest-tools/wordlists/rockyou.txt
 # --- Lab network ---
 # Default CIDR for explicit, manual UFW commands documented by redkit -h.
 export LAB_NET=192.168.56.0/24
+
+# --- Optional interactive session logging ---
+# Enable with: redkit log on. The outer session records Tmux without nested logs.
+if [[ -o interactive && -t 0 && -t 1 && -z "$TMUX" && -z "$REDKIT_SESSION_LOG_ACTIVE" && -f "$HOME/.config/redkit/logging.enabled" && -x /usr/bin/script ]]; then
+    export REDKIT_SESSION_LOG_ACTIVE=1
+    umask 077
+    install -d -m 0700 "$HOME/redkit-workspace/logs"
+    exec /usr/bin/script -q -f -c "exec zsh" "$HOME/redkit-workspace/logs/session-$(date +%Y%m%d-%H%M%S)-$$.log"
+fi

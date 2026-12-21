@@ -5,6 +5,8 @@ WORDLISTS_DIR="$TOOLS_DIR/wordlists"
 PIPX_HOME="${PIPX_HOME:-/opt/pipx}"
 PIPX_BIN_DIR="${PIPX_BIN_DIR:-/usr/local/bin}"
 PINS_FILE="${REDKIT_PINS_FILE:-$DIR/pins.txt}"
+CHECKSUMS_FILE="${REDKIT_CHECKSUMS_FILE:-$DIR/checksums.txt}"
+ROCKYOU_URL="${REDKIT_ROCKYOU_URL:-https://github.com/brannondorsey/naive-hashcat/releases/download/data/rockyou.txt}"
 STATE_DIR="${REDKIT_STATE_DIR:-/var/lib/redkit}"
 REDKIT_BIN="${REDKIT_BIN:-/usr/local/bin/redkit}"
 REDKIT_VERBOSE="${REDKIT_VERBOSE:-0}"
@@ -24,6 +26,24 @@ component_list() {
         case "$name" in ''|'#'*) continue ;; esac
         printf 'git:%s\n' "$name"
     done < "$DIR/git-tools.txt"
+}
+
+tmux_alt_enable_for_home() {
+    local home="$1" config_dir="$1/.config/redkit"
+    mkdir -p "$config_dir"
+    ln -sf "$DIR/dotfiles/tmux-alt.conf" "$config_dir/tmux-alt-bindings.conf"
+    rm -f -- "$config_dir/tmux-alt-bindings.disabled"
+}
+
+tmux_alt_disable_for_home() {
+    local home="$1" config_dir="$1/.config/redkit"
+    mkdir -p "$config_dir"
+    rm -f -- "$config_dir/tmux-alt-bindings.conf"
+    : > "$config_dir/tmux-alt-bindings.disabled"
+}
+
+tmux_alt_is_enabled_for_home() {
+    [ -f "$1/.config/redkit/tmux-alt-bindings.conf" ]
 }
 
 component_resolve() {
@@ -114,8 +134,9 @@ component_is_pinned() {
 }
 
 validate_pins() {
-    local line key name entry known
+    local line key name entry known entries
     [ -f "$PINS_FILE" ] || return 0
+    entries="$(component_list)"
     while IFS= read -r line; do
         case "$line" in ''|'#'*) continue ;; esac
         key="${line%%=*}"
@@ -126,7 +147,7 @@ validate_pins() {
                 known=1
                 break
             fi
-        done < <(component_list)
+        done <<< "$entries"
         [ "$known" -eq 1 ] || echo "WARNING: unknown pin $key" >&2
     done < "$PINS_FILE"
 }
@@ -149,10 +170,11 @@ run_quiet() {
 }
 
 pipx_installed_version() {
-    local wanted="$1" name version
+    local wanted="$1" name version entries
+    entries="$($SUDO env GIT_TERMINAL_PROMPT=0 PIPX_HOME="$PIPX_HOME" PIPX_BIN_DIR="$PIPX_BIN_DIR" pipx list --short 2>/dev/null)"
     while read -r name version _; do
         [ "$name" = "$wanted" ] && { printf '%s\n' "$version"; return 0; }
-    done < <($SUDO env GIT_TERMINAL_PROMPT=0 PIPX_HOME="$PIPX_HOME" PIPX_BIN_DIR="$PIPX_BIN_DIR" pipx list --short 2>/dev/null)
+    done <<< "$entries"
     return 1
 }
 
@@ -412,6 +434,41 @@ component_apply() {
     elif [ -z "$before" ]; then COMPONENT_ACTION=installed;
     else COMPONENT_ACTION=updated; fi
     print_component_result "$component" "${before:-missing}" "$to" "$COMPONENT_ACTION"
+}
+
+checksum_verify() {
+    local file="$1" artifact="$2" expected actual line
+    while IFS= read -r line; do
+        case "$line" in ''|'#'*) continue ;; esac
+        if [ "${line%%=*}" = "$artifact" ]; then
+            expected="${line#*=}"
+            break
+        fi
+    done < "$CHECKSUMS_FILE"
+    if [ -z "${expected:-}" ]; then
+        echo "No SHA-256 checksum for $artifact in $CHECKSUMS_FILE" >&2
+        return 1
+    fi
+    actual="$(sha256sum "$file" | cut -d' ' -f1)"
+    if [ "$actual" != "$expected" ]; then
+        echo "SHA-256 mismatch for $artifact" >&2
+        return 1
+    fi
+}
+
+download_rockyou() {
+    local temporary="$WORDLISTS_DIR/.rockyou.txt.$$"
+    $SUDO mkdir -p "$WORDLISTS_DIR"
+    if ! run_quiet $SUDO curl -fL --retry 2 -o "$temporary" "$ROCKYOU_URL"; then
+        $SUDO rm -f -- "$temporary"
+        return 1
+    fi
+    if ! checksum_verify "$temporary" rockyou.txt; then
+        $SUDO rm -f -- "$temporary"
+        return 1
+    fi
+    $SUDO install -m 0644 "$temporary" "$WORDLISTS_DIR/rockyou.txt"
+    $SUDO rm -f -- "$temporary"
 }
 
 snapshot_create() {
