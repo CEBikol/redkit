@@ -49,6 +49,9 @@ WARNING: this script will rewrite parts of this Debian system.
 It can change APT sources, install packages, write /opt and /usr/local/bin,
 replace dotfiles, set Zsh as the login shell and enable SSH/NetworkManager.
 It is intended for a dedicated VM or lab machine, not a production desktop.
+The installer creates /usr/local/bin/redkit as a symlink to this repository
+and links dotfiles from the same checkout. Use only a trusted repository path
+with trusted write permissions. Do not move or delete it after installation.
 EOF
 }
 

@@ -75,6 +75,7 @@ fi
 grep -q 'WARNING: this script will rewrite parts of this Debian system.' "$TEST_ROOT/setup-abort.out"
 printf 'YES\nn\n' | script -e -q -c "$FIXTURE/setup.sh --profile=container" /dev/null > "$TEST_ROOT/setup-no.out"
 grep -q 'Enable Alt-based tmux bindings?' "$TEST_ROOT/setup-no.out"
+grep -q 'symlink to this repository' "$TEST_ROOT/setup-no.out"
 [ ! -e "$HOME_DIR/.config/redkit/tmux-alt-bindings.conf" ]
 [ -f "$HOME_DIR/.config/redkit/tmux-alt-bindings.disabled" ]
 "$FIXTURE/setup.sh" --yes --profile=container > "$TEST_ROOT/setup-preserve.out"
