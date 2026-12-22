@@ -287,7 +287,7 @@ git_checkout_ref() {
     if git_cmd -C "$target" cat-file -e "${ref}^{commit}" 2>/dev/null; then
         run_quiet git_cmd -C "$target" checkout --detach "$ref"
     else
-        run_quiet git_cmd -C "$target" fetch origin "$ref" &&
+        run_quiet git_cmd -C "$target" fetch --depth 1 origin "$ref" &&
             run_quiet git_cmd -C "$target" checkout --detach FETCH_HEAD
     fi
 }
@@ -393,7 +393,7 @@ component_apply() {
     local before="$installed" changed=0
     if [ ! -d "$target/.git" ]; then
         if [ -n "$pin" ]; then
-            run_quiet git_cmd clone "$url" "$target" && git_checkout_ref "$target" "$pin"
+            run_quiet git_cmd clone --depth 1 "$url" "$target" && git_checkout_ref "$target" "$pin"
         else
             run_quiet git_cmd clone --depth 1 "$url" "$target"
         fi || {

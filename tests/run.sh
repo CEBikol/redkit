@@ -88,6 +88,7 @@ netexec|git+https://example.invalid/netexec.git
 EOF
 cat > "$FIXTURE/git-tools.txt" <<EOF
 demo-git|file://$TEST_ROOT/origin|plain|
+pinned-git|file://$TEST_ROOT/origin|plain|
 EOF
 printf '# test pins\n' > "$FIXTURE/pins.txt"
 cat > "$TEST_ROOT/bin/pipx" <<'EOF'
@@ -156,6 +157,13 @@ COMMIT_B="$(git -C "$TEST_ROOT/origin" rev-parse HEAD)"
 component_apply install git:demo-git >/dev/null
 [ "$(git_installed_commit demo-git)" = "$COMMIT_A" ]
 pass "install-missing does not pull"
+
+printf 'git:pinned-git=%s\n' "$COMMIT_A" > "$REDKIT_PINS_FILE"
+component_apply install git:pinned-git >/dev/null
+[ "$(git_installed_commit pinned-git)" = "$COMMIT_A" ]
+[ "$(git_cmd -C "$TOOLS_DIR/pinned-git" rev-parse --is-shallow-repository)" = true ]
+: > "$REDKIT_PINS_FILE"
+pass "pinned clone uses shallow fetch of the exact commit"
 
 cp "$ROOT/redkit.sh" "$ROOT/redkit-lib.sh" "$FIXTURE/"
 chmod +x "$FIXTURE/redkit.sh"
