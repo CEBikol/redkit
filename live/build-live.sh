@@ -88,11 +88,10 @@ reuse_local_seclists() {
         return 0
     fi
 
-    echo ">>> Reusing local SecLists at the pinned commit"
-    mkdir -p config/includes.chroot/opt/pentest-tools
-    rm -rf config/includes.chroot/opt/pentest-tools/seclists
-    cp -a "$source_dir" config/includes.chroot/opt/pentest-tools/seclists
-    chown -R root:root config/includes.chroot/opt/pentest-tools/seclists
+    echo ">>> Archiving local SecLists at the pinned commit"
+    mkdir -p config/includes.chroot/opt/redkit-cache
+    rm -f config/includes.chroot/opt/redkit-cache/seclists.tar.gz
+    tar -C "$source_dir" -czf config/includes.chroot/opt/redkit-cache/seclists.tar.gz .
 }
 reuse_local_seclists
 
@@ -103,8 +102,8 @@ chmod +x config/includes.chroot/lib/live/config/9999-redkit-zsh
 
 echo ">>> Chroot hook: install the toolkit with the same setup.sh"
 mkdir -p config/hooks/live
-cp "$HERE/hooks/0100-redkit.chroot" config/hooks/live/
-chmod +x config/hooks/live/0100-redkit.chroot
+cp "$HERE/hooks/0099-redkit-seclists.chroot" "$HERE/hooks/0100-redkit.chroot" config/hooks/live/
+chmod +x config/hooks/live/0099-redkit-seclists.chroot config/hooks/live/0100-redkit.chroot
 
 echo ">>> Building ISO (slow: package downloads, pipx, SecLists, squashfs)"
 lb build

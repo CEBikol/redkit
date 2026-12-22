@@ -1,0 +1,11 @@
+#!/bin/sh
+# Extract a pinned local SecLists archive before the redkit setup hook.
+set -e
+archive=/opt/redkit-cache/seclists.tar.gz
+if [ -f "$archive" ]; then
+    rm -rf /opt/pentest-tools/seclists
+    mkdir -p /opt/pentest-tools/seclists
+    tar -xzf "$archive" -C /opt/pentest-tools/seclists
+    rm -f "$archive"
+    rmdir /opt/redkit-cache 2>/dev/null || true
+fi

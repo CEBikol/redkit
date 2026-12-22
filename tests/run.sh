@@ -28,7 +28,7 @@ assert_file_contains() {
 }
 
 bash -n "$ROOT/setup.sh" "$ROOT/redkit.sh" "$ROOT/redkit-lib.sh" "$ROOT/hardening.sh" "$ROOT/live/build-live.sh"
-sh -n "$ROOT/live/hooks/0100-redkit.chroot" "$ROOT/live/live-config/9999-redkit-zsh"
+sh -n "$ROOT/live/hooks/0099-redkit-seclists.chroot" "$ROOT/live/hooks/0100-redkit.chroot" "$ROOT/live/live-config/9999-redkit-zsh"
 zsh -n "$ROOT/dotfiles/.zshrc"
 [ -f "$ROOT/.dockerignore" ]
 pass "syntax and dockerignore"
