@@ -90,6 +90,7 @@ EOF
 cat > "$FIXTURE/git-tools.txt" <<EOF
 demo-git|file://$TEST_ROOT/origin|plain|
 pinned-git|file://$TEST_ROOT/origin|plain|
+ghost-git|file://$TEST_ROOT/ghost|plain|
 EOF
 printf '# test pins\n' > "$FIXTURE/pins.txt"
 cat > "$TEST_ROOT/bin/pipx" <<'EOF'
@@ -226,6 +227,13 @@ fi
 component_resolve nxc > /dev/null 2> "$TEST_ROOT/resolve-error.txt"
 [ ! -s "$TEST_ROOT/resolve-error.txt" ]
 pass "pin validation and component resolution without broken pipes"
+
+git_cmd() { return 0; }
+if component_apply install git:ghost-git >/dev/null 2>&1; then
+    fail "missing git repository was reported as installed"
+fi
+[ "$COMPONENT_ACTION" = failed ]
+pass "git success exit without a repository HEAD is rejected"
 
 if command -v tmux >/dev/null 2>&1; then
     cp "$ROOT/dotfiles/.tmux.conf" "$HOME/.tmux.conf"

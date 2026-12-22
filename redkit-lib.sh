@@ -233,7 +233,7 @@ PY
 }
 
 git_cmd() {
-    $SUDO env GIT_TERMINAL_PROMPT=0 git "$@"
+    $SUDO env GIT_TERMINAL_PROMPT=0 git -c http.version=HTTP/1.1 "$@"
 }
 
 git_installed_commit() {
@@ -445,7 +445,12 @@ component_apply() {
             return 1
         fi
     fi
-    to="$(git_installed_commit "$name" 2>/dev/null || echo unknown)"
+    to="$(git_installed_commit "$name" 2>/dev/null || true)"
+    if [ -z "$to" ]; then
+        COMPONENT_ACTION=failed
+        print_component_result "$component" "${before:-missing}" "$to" failed
+        return 1
+    fi
     if [ "$changed" -eq 0 ]; then COMPONENT_ACTION=skipped;
     elif [ "$mode" = rollback ]; then COMPONENT_ACTION="rolled back";
     elif [ -z "$before" ]; then COMPONENT_ACTION=installed;
