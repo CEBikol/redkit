@@ -61,6 +61,11 @@ mkdir -p config/includes.chroot/etc/skel
 cp "$REPO/dotfiles/.zshrc" "$REPO/dotfiles/.tmux.conf" "$REPO/dotfiles/.vimrc" \
     config/includes.chroot/etc/skel/
 
+echo ">>> Optional Alt bindings for the live user"
+mkdir -p config/includes.chroot/etc/skel/.config/redkit
+cp "$REPO/dotfiles/tmux-alt.conf" \
+    config/includes.chroot/etc/skel/.config/redkit/tmux-alt-bindings.conf
+
 echo ">>> zsh as default shell for the live user (live-config)"
 mkdir -p config/includes.chroot/lib/live/config
 cp "$HERE/live-config/9999-redkit-zsh" config/includes.chroot/lib/live/config/

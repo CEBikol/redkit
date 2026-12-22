@@ -68,6 +68,8 @@ pass "logging toggles"
 pass "Alt binding toggles and help status"
 bash "$ROOT/tests/setup-alt.sh"
 pass "setup Alt prompt and disabled-state preservation"
+bash "$ROOT/tests/live-layout.sh"
+pass "Live skeleton contains the user Alt binding configuration"
 
 cp "$ROOT/dotfiles/.zshrc" "$HOME/.zshrc"
 "$ROOT/redkit.sh" log on >/dev/null
