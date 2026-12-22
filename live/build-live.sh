@@ -40,7 +40,6 @@ echo ">>> lb config"
 lb config \
     --distribution trixie \
     --architectures amd64 \
-    --apt-recommends false \
     --archive-areas "main contrib non-free non-free-firmware" \
     --bootappend-live "boot=live components persistence" \
     --debian-installer none \
