@@ -180,13 +180,19 @@ pipx_installed_version() {
 
 pipx_git_commit() {
     local name="$1"
-    $SUDO python3 - "$PIPX_HOME/venvs/$name" 2>/dev/null <<'PY'
+    $SUDO python3 - "$PIPX_HOME/venvs/$name" "$name" 2>/dev/null <<'PY'
 import glob
 import json
 import os
+import re
 import sys
 
+normalized = re.sub(r"[-_.]+", "_", sys.argv[2]).lower()
 for path in glob.glob(os.path.join(sys.argv[1], "lib", "python*", "site-packages", "*.dist-info", "direct_url.json")):
+    dist_name = os.path.basename(os.path.dirname(path)).split(".dist-info")[0].rsplit("-", 1)[0]
+    dist_name = re.sub(r"[-_.]+", "_", dist_name).lower()
+    if dist_name != normalized:
+        continue
     try:
         with open(path, encoding="utf-8") as handle:
             data = json.load(handle)
@@ -201,13 +207,19 @@ PY
 
 pipx_git_requested_revision() {
     local name="$1"
-    $SUDO python3 - "$PIPX_HOME/venvs/$name" 2>/dev/null <<'PY'
+    $SUDO python3 - "$PIPX_HOME/venvs/$name" "$name" 2>/dev/null <<'PY'
 import glob
 import json
 import os
+import re
 import sys
 
+normalized = re.sub(r"[-_.]+", "_", sys.argv[2]).lower()
 for path in glob.glob(os.path.join(sys.argv[1], "lib", "python*", "site-packages", "*.dist-info", "direct_url.json")):
+    dist_name = os.path.basename(os.path.dirname(path)).split(".dist-info")[0].rsplit("-", 1)[0]
+    dist_name = re.sub(r"[-_.]+", "_", dist_name).lower()
+    if dist_name != normalized:
+        continue
     try:
         with open(path, encoding="utf-8") as handle:
             data = json.load(handle)

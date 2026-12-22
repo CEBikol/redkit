@@ -132,6 +132,8 @@ git -C "$TEST_ROOT/origin" add data.txt
 git -C "$TEST_ROOT/origin" -c user.name=Test -c user.email=test@example.invalid commit -q -m one
 COMMIT_A="$(git -C "$TEST_ROOT/origin" rev-parse HEAD)"
 mkdir -p "$PIPX_HOME/venvs/netexec/lib/python3/site-packages/netexec-0.dist-info"
+mkdir -p "$PIPX_HOME/venvs/netexec/lib/python3/site-packages/impacket-0.dist-info"
+printf '{"url":"https://example.invalid/impacket","vcs_info":{"commit_id":"9999999999999999999999999999999999999999"}}\n' > "$PIPX_HOME/venvs/netexec/lib/python3/site-packages/impacket-0.dist-info/direct_url.json"
 printf '{"url":"git+https://example.invalid/netexec.git","vcs_info":{"commit_id":"%s","requested_revision":"v1.4.0"}}\n' "$COMMIT_A" > "$PIPX_HOME/venvs/netexec/lib/python3/site-packages/netexec-0.dist-info/direct_url.json"
 
 DIR="$FIXTURE"
