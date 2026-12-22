@@ -23,10 +23,27 @@ else
     /usr/bin/id "$@"
 fi
 EOF
-chmod +x "$FIXTURE/bin/lb" "$FIXTURE/bin/id" "$FIXTURE/live/build-live.sh"
+cat > "$FIXTURE/bin/chown" <<'EOF'
+#!/bin/bash
+exit 0
+EOF
+chmod +x "$FIXTURE/bin/lb" "$FIXTURE/bin/id" "$FIXTURE/bin/chown" "$FIXTURE/live/build-live.sh"
+SOURCE="$TEST_ROOT/seclists-source"
+git init -q -b main "$SOURCE"
+printf 'pinned\n' > "$SOURCE/data.txt"
+git -C "$SOURCE" add data.txt
+git -C "$SOURCE" -c user.name=Test -c user.email=test@example.invalid commit -q -m pinned
+PIN="$(git -C "$SOURCE" rev-parse HEAD)"
+printf 'git:seclists=%s\n' "$PIN" > "$FIXTURE/pins.txt"
+export REDKIT_LIVE_SECLISTS_SOURCE="$SOURCE"
 PATH="$FIXTURE/bin:$PATH" "$FIXTURE/live/build-live.sh" > "$TEST_ROOT/build.out"
+mkdir -p "$FIXTURE/live/build/.build"
+PATH="$FIXTURE/bin:$PATH" "$FIXTURE/live/build-live.sh" > "$TEST_ROOT/rebuild.out"
 SKEL="$FIXTURE/live/build/config/includes.chroot/etc/skel"
 [ -f "$SKEL/.tmux.conf" ]
 [ -f "$SKEL/.config/redkit/tmux-alt-bindings.conf" ]
 cmp -s "$ROOT/dotfiles/tmux-alt.conf" "$SKEL/.config/redkit/tmux-alt-bindings.conf"
 grep -q 'source-file ~/.config/redkit/tmux-alt-bindings.conf' "$SKEL/.tmux.conf"
+cmp -s "$SOURCE/data.txt" "$FIXTURE/live/build/config/includes.chroot/opt/pentest-tools/seclists/data.txt"
+grep -q 'Reusing local SecLists at the pinned commit' "$TEST_ROOT/build.out"
+grep -q 'Cleaning previous live-build state' "$TEST_ROOT/rebuild.out"

@@ -35,6 +35,10 @@ fi
 
 mkdir -p "$BUILD"
 cd "$BUILD"
+if [ -d .build ]; then
+    echo ">>> Cleaning previous live-build state"
+    lb clean
+fi
 
 echo ">>> lb config"
 lb config \
@@ -65,6 +69,32 @@ echo ">>> Optional Alt bindings for the live user"
 mkdir -p config/includes.chroot/etc/skel/.config/redkit
 cp "$REPO/dotfiles/tmux-alt.conf" \
     config/includes.chroot/etc/skel/.config/redkit/tmux-alt-bindings.conf
+
+reuse_local_seclists() {
+    local source_dir="${REDKIT_LIVE_SECLISTS_SOURCE:-/opt/pentest-tools/seclists}" pin="" installed resolved line
+    [ -f "$REPO/pins.txt" ] || return 0
+    while IFS= read -r line; do
+        if [ "${line%%=*}" = git:seclists ]; then
+            pin="${line#*=}"
+            break
+        fi
+    done < "$REPO/pins.txt"
+    [ -n "$pin" ] || return 0
+    [ -d "$source_dir/.git" ] || return 0
+    installed="$(git -c safe.directory="$source_dir" -C "$source_dir" rev-parse HEAD 2>/dev/null || true)"
+    [ -n "$installed" ] || return 0
+    resolved="$(git -c safe.directory="$source_dir" -C "$source_dir" rev-parse "${pin}^{commit}" 2>/dev/null || true)"
+    if [[ "$installed" != "$pin"* ]] && [ "$installed" != "$resolved" ]; then
+        return 0
+    fi
+
+    echo ">>> Reusing local SecLists at the pinned commit"
+    mkdir -p config/includes.chroot/opt/pentest-tools
+    rm -rf config/includes.chroot/opt/pentest-tools/seclists
+    cp -a "$source_dir" config/includes.chroot/opt/pentest-tools/seclists
+    chown -R root:root config/includes.chroot/opt/pentest-tools/seclists
+}
+reuse_local_seclists
 
 echo ">>> zsh as default shell for the live user (live-config)"
 mkdir -p config/includes.chroot/lib/live/config

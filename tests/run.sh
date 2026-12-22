@@ -237,8 +237,32 @@ if grep -q 'Broken pipe' "$TEST_ROOT/pins-error.txt"; then
     fail "Broken pipe in validate_pins"
 fi
 component_resolve nxc > /dev/null 2> "$TEST_ROOT/resolve-error.txt"
-[ ! -s "$TEST_ROOT/resolve-error.txt" ]
+if [ -s "$TEST_ROOT/resolve-error.txt" ]; then
+    cat "$TEST_ROOT/resolve-error.txt" >&2
+    fail "component resolution wrote to stderr"
+fi
 pass "pin validation and component resolution without broken pipes"
+
+if run_quiet bash -c 'exit 7'; then
+    fail "run_quiet converted a failed command to success"
+else
+    quiet_status=$?
+fi
+[ "$quiet_status" -eq 7 ]
+pass "run_quiet preserves command failure status"
+
+RETRY_COUNT=0
+git_cmd() {
+    RETRY_COUNT=$((RETRY_COUNT + 1))
+    if [ "$RETRY_COUNT" -eq 3 ]; then
+        mkdir -p "${!#}/.git"
+        return 0
+    fi
+    return 1
+}
+git_clone_retry https://example.invalid/repo "$TEST_ROOT/retry-clone"
+[ "$RETRY_COUNT" -eq 3 ]
+pass "git clone retries and succeeds on the third attempt"
 
 git_cmd() { return 0; }
 if component_apply install git:ghost-git >/dev/null 2>&1; then

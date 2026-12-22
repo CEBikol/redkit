@@ -159,11 +159,12 @@ run_quiet() {
         return
     fi
     log="$(mktemp "${TMPDIR:-/tmp}/redkit-command.XXXXXX")"
-    if "$@" >"$log" 2>&1; then
+    status=0
+    "$@" >"$log" 2>&1 || status=$?
+    if [ "$status" -eq 0 ]; then
         rm -f -- "$log"
         return 0
     fi
-    status=$?
     cat "$log" >&2
     rm -f -- "$log"
     return "$status"
@@ -282,13 +283,32 @@ print_component_result() {
     printf '%-22s | %-20s | %-20s | %s\n' "$component" "$from" "$to" "$action"
 }
 
+git_clone_retry() {
+    local url="$1" target="$2" attempt
+    for attempt in 1 2 3; do
+        if run_quiet git_cmd clone --depth 1 "$url" "$target"; then
+            return 0
+        fi
+        $SUDO rm -rf -- "$target"
+        [ "$attempt" -lt 3 ] && sleep $((attempt * 2))
+    done
+    return 1
+}
+
 git_checkout_ref() {
     local target="$1" ref="$2"
     if git_cmd -C "$target" cat-file -e "${ref}^{commit}" 2>/dev/null; then
         run_quiet git_cmd -C "$target" checkout --detach "$ref"
     else
-        run_quiet git_cmd -C "$target" fetch --depth 1 origin "$ref" &&
-            run_quiet git_cmd -C "$target" checkout --detach FETCH_HEAD
+        local attempt
+        for attempt in 1 2 3; do
+            if run_quiet git_cmd -C "$target" fetch --depth 1 origin "$ref"; then
+                run_quiet git_cmd -C "$target" checkout --detach FETCH_HEAD
+                return
+            fi
+            [ "$attempt" -lt 3 ] && sleep $((attempt * 2))
+        done
+        return 1
     fi
 }
 
@@ -398,9 +418,9 @@ component_apply() {
     local before="$installed" changed=0
     if [ ! -d "$target/.git" ]; then
         if [ -n "$pin" ]; then
-            run_quiet git_cmd clone --depth 1 "$url" "$target" && git_checkout_ref "$target" "$pin"
+            git_clone_retry "$url" "$target" && git_checkout_ref "$target" "$pin"
         else
-            run_quiet git_cmd clone --depth 1 "$url" "$target"
+            git_clone_retry "$url" "$target"
         fi || {
             print_component_result "$component" "$from" "$to" failed
             return 1
