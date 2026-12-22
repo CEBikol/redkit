@@ -46,7 +46,7 @@ docker build -t pentest-kit .
 docker run -it --rm pentest-kit
 ```
 
-Live ISO:
+Live ISO (для сборки рекомендуется минимум 50 ГБ свободного места):
 
 ```bash
 cd live

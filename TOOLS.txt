@@ -477,7 +477,7 @@ git tag stable-* -> build-live.sh -> новая флешка. Откат Live �
 перед setup и сразу удаляет. Иначе применяется сетевой shallow clone.
 Git clone/fetch выполняется максимум в три попытки, неполный каталог удаляется.
 
-Сборка (на Debian-машине, root, ~10 ГБ места):
+Сборка (на Debian-машине, root, рекомендуемый минимум 50 ГБ места):
 
     sudo apt install live-build
     cd redkit/live

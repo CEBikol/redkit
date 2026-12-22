@@ -14,7 +14,7 @@
 #   setup.sh --profile=container          -> pipx, gem, git projects, rockyou
 #   dotfiles/                             -> /etc/skel for the live user
 #
-# Requirements: root, ~10 GB free space, network.
+# Requirements: root, at least 50 GB free disk space, network.
 # Rebuild: sudo lb clean in live/build/, then run this script again.
 # ============================================
 set -euo pipefail
