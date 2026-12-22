@@ -84,6 +84,7 @@ FIXTURE="$TEST_ROOT/repo"
 mkdir -p "$FIXTURE" "$TEST_ROOT/bin"
 cat > "$FIXTURE/pipx-tools.txt" <<'EOF'
 demo
+ghost
 netexec|git+https://example.invalid/netexec.git
 EOF
 cat > "$FIXTURE/git-tools.txt" <<EOF
@@ -147,6 +148,12 @@ component_matches_pin pipx:netexec "${COMMIT_A:0:8}"
 component_apply install pipx:netexec >/dev/null
 [ "$COMPONENT_ACTION" = skipped ]
 pass "Git tag and full/short hash pin matching"
+
+if component_apply install pipx:ghost >/dev/null 2>&1; then
+    fail "missing pipx package was reported as installed"
+fi
+[ "$COMPONENT_ACTION" = failed ]
+pass "pipx success exit without an installed package is rejected"
 
 component_apply install git:demo-git >/dev/null
 [ "$(git_installed_commit demo-git)" = "$COMMIT_A" ]

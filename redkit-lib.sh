@@ -373,7 +373,12 @@ component_apply() {
                 return 1
             fi
         fi
-        to="$(pipx_installed_version "$name" 2>/dev/null || echo unknown)"
+        to="$(pipx_installed_version "$name" 2>/dev/null || true)"
+        if [ -z "$to" ]; then
+            COMPONENT_ACTION=failed
+            print_component_result "$component" "$from" "$to" failed
+            return 1
+        fi
         if [[ "$spec" == git+* ]]; then
             after_commit="$(pipx_git_commit "$name")"
         fi
