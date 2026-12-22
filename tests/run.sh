@@ -121,7 +121,17 @@ cat > "$TEST_ROOT/bin/sudo" <<'EOF'
 exec "$@"
 EOF
 chmod +x "$TEST_ROOT/bin/sudo"
+cat > "$TEST_ROOT/bin/infocmp" <<'EOF'
+#!/bin/bash
+[ "${1:-}" != xterm-kitty ]
+EOF
+chmod +x "$TEST_ROOT/bin/infocmp"
 export PATH="$TEST_ROOT/bin:$PATH"
+ZDOTDIR="$HOME" TERM=xterm-kitty zsh -ic 'printf "%s\n" "$TERM"' > "$TEST_ROOT/term-fallback.txt"
+grep -q 'xterm-256color' "$TEST_ROOT/term-fallback.txt"
+ZDOTDIR="$HOME" TERM=dumb zsh -ic 'printf "%s\n" "$TERM"' > "$TEST_ROOT/term-dumb.txt"
+grep -q 'dumb' "$TEST_ROOT/term-dumb.txt"
+pass "unknown SSH terminfo falls back without changing dumb terminals"
 export REDKIT_TEST_STATE="$TEST_ROOT/pipx-state.txt"
 export REDKIT_TOOLS_DIR="$TEST_ROOT/tools"
 export REDKIT_PINS_FILE="$FIXTURE/pins.txt"

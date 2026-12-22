@@ -8,6 +8,11 @@ setopt SHARE_HISTORY HIST_IGNORE_DUPS HIST_IGNORE_SPACE
 autoload -Uz compinit && compinit
 zstyle ':completion:*' menu select
 
+# Fall back when the SSH client terminal is unknown to this minimal system.
+if command -v infocmp >/dev/null 2>&1 && ! infocmp "$TERM" >/dev/null 2>&1; then
+    export TERM=xterm-256color
+fi
+
 # --- Plugins (Debian packages, no oh-my-zsh) ---
 # Rich editing features require a capable terminal; avoid display corruption on dumb tty.
 if [[ "$TERM" != dumb && "$TERM" != unknown && -n "$TERM" ]]; then
