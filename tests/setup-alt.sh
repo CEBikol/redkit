@@ -84,3 +84,12 @@ grep -q 'Tmux Alt keys:  disabled' "$TEST_ROOT/setup-preserve.out"
 printf 'YES\ny\n' | script -e -q -c "$FIXTURE/setup.sh --profile=container" /dev/null > "$TEST_ROOT/setup-yes.out"
 [ -f "$HOME_DIR/.config/redkit/tmux-alt-bindings.conf" ]
 [ ! -e "$HOME_DIR/.config/redkit/tmux-alt-bindings.disabled" ]
+mv "$TEST_ROOT/tools/wordlists/rockyou.txt" "$TEST_ROOT/rockyou-saved.txt"
+printf 'fixture\n' > "$TEST_ROOT/rockyou-source.txt"
+printf 'rockyou.txt=0000000000000000000000000000000000000000000000000000000000000000\n' > "$TEST_ROOT/checksums.txt"
+if REDKIT_CHECKSUMS_FILE="$TEST_ROOT/checksums.txt" REDKIT_ROCKYOU_URL="file://$TEST_ROOT/rockyou-source.txt" "$FIXTURE/setup.sh" --yes --profile=container > "$TEST_ROOT/setup-rockyou-fail.out" 2>&1; then
+    echo 'setup returned success after rockyou checksum failure' >&2
+    exit 1
+fi
+grep -q 'rockyou.txt:    download failed' "$TEST_ROOT/setup-rockyou-fail.out"
+mv "$TEST_ROOT/rockyou-saved.txt" "$TEST_ROOT/tools/wordlists/rockyou.txt"

@@ -73,6 +73,8 @@ cp "$REPO/dotfiles/tmux-alt.conf" \
 
 reuse_local_seclists() {
     local source_dir="${REDKIT_LIVE_SECLISTS_SOURCE:-/opt/pentest-tools/seclists}" pin="" installed resolved line
+    mkdir -p config/includes.chroot/opt/redkit-cache
+    rm -f config/includes.chroot/opt/redkit-cache/seclists.tar.gz
     [ -f "$REPO/pins.txt" ] || return 0
     while IFS= read -r line; do
         if [ "${line%%=*}" = git:seclists ]; then
@@ -90,8 +92,6 @@ reuse_local_seclists() {
     fi
 
     echo ">>> Archiving local SecLists at the pinned commit"
-    mkdir -p config/includes.chroot/opt/redkit-cache
-    rm -f config/includes.chroot/opt/redkit-cache/seclists.tar.gz
     tar -C "$source_dir" -czf config/includes.chroot/opt/redkit-cache/seclists.tar.gz .
 }
 reuse_local_seclists

@@ -31,6 +31,12 @@ bash -n "$ROOT/setup.sh" "$ROOT/redkit.sh" "$ROOT/redkit-lib.sh" "$ROOT/hardenin
 sh -n "$ROOT/live/hooks/0099-redkit-seclists.chroot" "$ROOT/live/hooks/0100-redkit.chroot" "$ROOT/live/live-config/9999-redkit-zsh"
 zsh -n "$ROOT/dotfiles/.zshrc"
 [ -f "$ROOT/.dockerignore" ]
+python3 - "$ROOT/dotfiles/.zshrc" <<'PY'
+from pathlib import Path
+import sys
+text = Path(sys.argv[1]).read_text()
+assert text.index('zsh-syntax-highlighting.zsh') > text.index('key-bindings.zsh')
+PY
 pass "syntax and dockerignore"
 
 for command in -u upgrade freeze rollback doctor snapshot -s -T tmux-alt log; do

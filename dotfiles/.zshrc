@@ -13,15 +13,15 @@ if command -v infocmp >/dev/null 2>&1 && ! infocmp "$TERM" >/dev/null 2>&1; then
     export TERM=xterm-256color
 fi
 
-# --- Plugins (Debian packages, no oh-my-zsh) ---
-# Rich editing features require a capable terminal; avoid display corruption on dumb tty.
-if [[ "$TERM" != dumb && "$TERM" != unknown && -n "$TERM" ]]; then
-    source /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
-fi
-
 # --- fzf: Ctrl+R по истории, Ctrl+T по файлам ---
 [ -f /usr/share/fzf/key-bindings.zsh ] && source /usr/share/fzf/key-bindings.zsh
 [ -f /usr/share/doc/fzf/examples/key-bindings.zsh ] && source /usr/share/doc/fzf/examples/key-bindings.zsh
+
+# --- Plugins (Debian packages, no oh-my-zsh) ---
+# Load syntax highlighting after fzf and other ZLE widgets.
+if [[ "$TERM" != dumb && "$TERM" != unknown && -n "$TERM" ]]; then
+    source /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+fi
 
 # --- Prompt ---
 if [[ "$TERM" == dumb || "$TERM" == unknown || -z "$TERM" ]]; then

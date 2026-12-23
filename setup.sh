@@ -231,6 +231,7 @@ if [ ! -f "$WORDLISTS_DIR/rockyou.txt" ]; then
         ROCKYOU_STATUS="downloaded"
     else
         ROCKYOU_STATUS="download failed"
+        FAILED_COUNT=$((FAILED_COUNT + 1))
         echo "    Failed to download rockyou, can retry later"
     fi
 fi

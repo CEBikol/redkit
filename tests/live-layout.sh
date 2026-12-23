@@ -51,3 +51,7 @@ tar -tzf "$archive" | grep -q './data.txt'
 [ -x "$FIXTURE/live/build/config/hooks/live/0099-redkit-seclists.chroot" ]
 grep -q 'Archiving local SecLists at the pinned commit' "$TEST_ROOT/build.out"
 grep -q 'Cleaning previous live-build state' "$TEST_ROOT/rebuild.out"
+
+printf '# no seclists pin\n' > "$FIXTURE/pins.txt"
+PATH="$FIXTURE/bin:$PATH" "$FIXTURE/live/build-live.sh" > "$TEST_ROOT/no-pin.out"
+[ ! -e "$archive" ]
