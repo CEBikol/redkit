@@ -15,6 +15,7 @@
 #   dotfiles/                             -> /etc/skel for the live user
 #
 # Requirements: root, at least 50 GB free disk space, network.
+# The build can take several hours. Using tmux and keeping a log is recommended.
 # Rebuild: sudo lb clean in live/build/, then run this script again.
 # ============================================
 set -euo pipefail

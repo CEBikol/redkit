@@ -484,6 +484,16 @@ Git clone/fetch выполняется максимум в три попытки
     sudo ./build-live.sh
     # Результат: live/build/live-image-amd64.hybrid.iso
 
+Сборка может занимать несколько часов: скачиваются пакеты, pipx/Git-проекты,
+создаются chroot и squashfs. На тестовой VM при медленной сети это заняло
+около 8 часов 40 минут. Рекомендуется запускать её в Tmux и сохранять лог:
+
+    tmux new -s live-build
+    sudo ./build-live.sh 2>&1 | tee ~/live-build.log
+
+При обрыве SSH процесс в Tmux продолжится. Для повторного подключения:
+tmux attach -t live-build. Рекомендуемый запас дискового пространства — 50 ГБ.
+
 Тест в QEMU до записи на флешку:
 
     qemu-system-x86_64 -enable-kvm -m 2048 \
